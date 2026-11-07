@@ -1,16 +1,27 @@
-import type { Server, Socket } from 'socket.io';
-import type { types as mediasoupTypes } from 'mediasoup';
+import type { DefaultEventsMap, Namespace, Socket } from 'socket.io';
 import type { TransportOptions } from 'mediasoup-client/types';
 import type {
     AppData,
     DtlsParameters,
     MediaKind,
+    RtpCapabilities,
     RtpParameters,
 } from 'mediasoup/types';
-import type { CallbackFunction } from 'node:ffi';
 import type { ProducerInfo } from './room.service.ts';
 
 export type { ProducerInfo };
+
+// every ack reply: either the data, or an error message the client can show/log
+export type AckResponse<T = void> =
+    | { ok: true; data: T }
+    | { ok: false; error: string };
+
+type Ack<T = void> = (response: AckResponse<T>) => void;
+
+export type TransportsData = {
+    sendTransportData: TransportOptions;
+    receiveTransportData: TransportOptions;
+};
 
 // what the server sends back so the client can create its side of a consumer
 export type ConsumerData = {
@@ -21,61 +32,35 @@ export type ConsumerData = {
     userId: string; // the user who owns the consumed producer
 };
 
-// Events browser sends to the server
+// Events browser sends to the server.
+// Only joinRoom takes a roomId; after that the server uses the room stored on the socket.
 export interface ClientToServerEvents {
-    joinRoom: (
-        roomId: string,
-        callback: (rtpCapabilities: mediasoupTypes.RtpCapabilities) => void
-    ) => void;
+    joinRoom: (roomId: string, callback: Ack<RtpCapabilities>) => void;
     createWebRtcTransports: (
-        roomId: string,
-        callback: (transports: {
-            sendTransportData: TransportOptions;
-            receiveTransportData: TransportOptions;
-        }) => void
+        data: Record<string, never>,
+        callback: Ack<TransportsData>
     ) => void;
     transportConnect: (
-        {
-            roomId,
-            transportId,
-            dtlsParameters,
-        }: {
-            roomId: string;
-            transportId: string;
-            dtlsParameters: DtlsParameters;
-        },
-        callback: CallbackFunction
+        data: { transportId: string; dtlsParameters: DtlsParameters },
+        callback: Ack
     ) => void;
     makeProducer: (
-        {
-            roomId,
-            parameters,
-        }: {
-            roomId: string;
-            parameters: {
-                kind: MediaKind;
-                rtpParameters: RtpParameters;
-                appData: AppData;
-            };
+        data: {
+            kind: MediaKind;
+            rtpParameters: RtpParameters;
+            appData: AppData;
         },
-        callback: CallbackFunction
+        callback: Ack<{ id: string }>
     ) => void;
     getProducers: (
-        roomId: string,
-        callback: (producers: ProducerInfo[]) => void
+        data: Record<string, never>,
+        callback: Ack<ProducerInfo[]>
     ) => void;
     consume: (
-        data: {
-            roomId: string;
-            producerId: string;
-            rtpCapabilities: mediasoupTypes.RtpCapabilities;
-        },
-        callback: (consumer: ConsumerData) => void
+        data: { producerId: string; rtpCapabilities: RtpCapabilities },
+        callback: Ack<ConsumerData>
     ) => void;
-    resumeConsumer: (
-        data: { roomId: string; consumerId: string },
-        callback: () => void
-    ) => void;
+    resumeConsumer: (data: { consumerId: string }, callback: Ack) => void;
 }
 
 // Events server sends to the browser
@@ -84,6 +69,21 @@ export interface ServerToClientEvents {
     removeUserVideo: (socketId: string) => void;
 }
 
+// per-socket data the server keeps (set on joinRoom)
+export type SocketData = {
+    roomId?: string;
+};
+
 // Shortcuts so other files don't repeat the generics
-export type RoomServer = Server<ClientToServerEvents, ServerToClientEvents>;
-export type RoomSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+export type RoomNamespace = Namespace<
+    ClientToServerEvents,
+    ServerToClientEvents,
+    DefaultEventsMap,
+    SocketData
+>;
+export type RoomSocket = Socket<
+    ClientToServerEvents,
+    ServerToClientEvents,
+    DefaultEventsMap,
+    SocketData
+>;

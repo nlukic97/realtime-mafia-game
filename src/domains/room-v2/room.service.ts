@@ -2,9 +2,11 @@ import { v6 as uuidv6 } from 'uuid';
 import type { types as mediasoupTypes } from 'mediasoup';
 import type {
     Consumer,
+    DtlsParameters,
     MediaKind,
     Producer,
     RtpCapabilities,
+    RtpParameters,
 } from 'mediasoup/types';
 
 type TransportsType = {
@@ -52,6 +54,18 @@ export interface IRoomService {
         roomId: string,
         userId: string
     ) => Promise<TransportsType | null>;
+    connectTransport: (
+        roomId: string,
+        userId: string,
+        transportId: string,
+        dtlsParameters: DtlsParameters
+    ) => Promise<boolean>;
+    createProducer: (
+        roomId: string,
+        userId: string,
+        kind: MediaKind,
+        rtpParameters: RtpParameters
+    ) => Promise<Producer | null>;
     getProducers: (
         roomId: string,
         exceptUserId: string
@@ -159,6 +173,10 @@ export const createRoomService = ({
             return null;
         }
 
+        // asked again (e.g. a retry): don't leak the previous transports
+        user.transports.sendTransport?.close();
+        user.transports.receiveTransport?.close();
+
         const sendTransport = await room.router.createWebRtcTransport({
             webRtcServer,
             enableUdp: true,
@@ -189,6 +207,52 @@ export const createRoomService = ({
         const transports = user.transports;
 
         return transports;
+    };
+
+    // connects the user's send or receive transport, whichever has this id
+    const connectTransport = async (
+        roomId: string,
+        userId: string,
+        transportId: string,
+        dtlsParameters: DtlsParameters
+    ): Promise<boolean> => {
+        const user = await getUser(roomId, userId);
+        if (!user) {
+            return false;
+        }
+
+        const { sendTransport, receiveTransport } = user.transports;
+        const transport = [sendTransport, receiveTransport].find(
+            (t) => t?.id === transportId
+        );
+        if (!transport) {
+            return false;
+        }
+
+        await transport.connect({ dtlsParameters });
+        return true;
+    };
+
+    // creates a producer on the user's send transport and stores it by kind
+    const createProducer = async (
+        roomId: string,
+        userId: string,
+        kind: MediaKind,
+        rtpParameters: RtpParameters
+    ): Promise<Producer | null> => {
+        const user = await getUser(roomId, userId);
+        const sendTransport = user?.transports.sendTransport;
+        if (!user || !sendTransport) {
+            return null;
+        }
+
+        // one producer per kind: replace an existing one instead of leaking it
+        user.producers[kind]?.close();
+
+        const producer = await sendTransport.produce({ kind, rtpParameters });
+        user.producers[kind] = producer;
+
+        return producer;
     };
 
     // producers of every user in the room except `exceptUserId` (the user asking)
@@ -352,6 +416,8 @@ export const createRoomService = ({
         createRoom,
         createWebRtcTransports,
         getWebRtcTransports,
+        connectTransport,
+        createProducer,
         getProducers,
         createConsumer,
         resumeConsumer,

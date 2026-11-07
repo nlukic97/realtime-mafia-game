@@ -1,17 +1,11 @@
-import type { Namespace, Socket } from 'socket.io';
 import type Logger from '../../lib/Log.ts';
 import type {
+    AckResponse,
     ClientToServerEvents,
+    RoomNamespace,
     RoomSocket,
-    ServerToClientEvents,
 } from './room.events.ts';
 import type { IRoomService } from './room.service.ts';
-import type {
-    AppData,
-    DtlsParameters,
-    MediaKind,
-    RtpParameters,
-} from 'mediasoup/types';
 
 type RoomSocketDeps = {
     log: Logger;
@@ -19,330 +13,280 @@ type RoomSocketDeps = {
 };
 
 export const registerRoomSocket = (
-    io: Namespace<ClientToServerEvents, ServerToClientEvents>,
+    io: RoomNamespace,
     { log, roomService }: RoomSocketDeps
 ) => {
-    const handleJoinRoom = async (
-        roomId: string,
-        socket: Socket<ClientToServerEvents, ServerToClientEvents>,
-        callback: Parameters<ClientToServerEvents['joinRoom']>[1]
+    /**
+     * Runs a handler and always answers the client's ack:
+     * { ok: true, data } on success, { ok: false, error } if the handler throws.
+     * Handlers just return data or throw, so no reply can be forgotten.
+     */
+    const respond = async <T>(
+        event: string,
+        socket: RoomSocket,
+        callback: ((response: AckResponse<T>) => void) | undefined,
+        handler: () => Promise<T>
     ) => {
-        log.info(`Socket ${socket.id} has entering room ${roomId}.`);
+        // a client could emit without an ack; there's no one to answer then
+        if (typeof callback !== 'function') {
+            log.warn(`[${event}] socket ${socket.id} sent no ack callback`);
+            return;
+        }
 
         try {
-            // create room, or join existing room
-            const created = await roomService.createRoom(roomId, socket.id);
-            if (!created) {
-                const joined = await roomService.joinRoom(roomId, socket.id);
-
-                if (!joined) {
-                    throw Error('User was not able to join the room');
-                }
-            }
-
-            await socket.join(roomId);
-
-            socket.on('disconnect', () => handleDisconnect(roomId, socket));
-
-            // @audit-info line
-            const room = await roomService.getRoom(roomId);
-            if (!room) {
-                throw Error('Room not found');
-            }
-
-            callback(room.router.rtpCapabilities);
-
-            // log.info(`Room ${roomId} size: ${room.users.size}`);
+            callback({ ok: true, data: await handler() });
         } catch (err) {
-            console.error(err);
-            // @audit-issue what happens if there is an error, do we sent back the user info about it?
-            /* socket.emit('errorJoiningRoom', {
-                error: 'Unable to create or join room',
-            }); */
+            const error = err instanceof Error ? err.message : String(err);
+            log.error(`[${event}] socket ${socket.id}: ${error}`);
+            callback({ ok: false, error });
         }
     };
 
-    const handleCreateWebRtcTransports = async (
-        roomId: string,
-        socket: Socket<ClientToServerEvents, ServerToClientEvents>,
-        callback: Parameters<ClientToServerEvents['createWebRtcTransports']>[1]
-    ) => {
-        log.info(
-            `Socket ${socket.id} requesting WebRtcTransport creation for room ${roomId}.`
+    // the room this socket joined; every event after joinRoom acts on it
+    const requireRoomId = (socket: RoomSocket): string => {
+        const { roomId } = socket.data;
+        if (!roomId) {
+            throw Error('Not in a room');
+        }
+        return roomId;
+    };
+
+    const handleJoinRoom = async (socket: RoomSocket, roomId: unknown) => {
+        if (typeof roomId !== 'string' || !roomId) {
+            throw Error('Invalid room id');
+        }
+        if (socket.data.roomId) {
+            throw Error('Already in a room');
+        }
+
+        log.info(`Socket ${socket.id} is entering room ${roomId}.`);
+
+        // create room, or join existing room
+        const created = await roomService.createRoom(roomId, socket.id);
+        if (!created) {
+            const joined = await roomService.joinRoom(roomId, socket.id);
+            if (!joined) {
+                throw Error('Unable to join the room (it may be full)');
+            }
+        }
+
+        const room = await roomService.getRoom(roomId);
+        if (!room) {
+            throw Error('Room not found');
+        }
+
+        socket.data.roomId = roomId;
+        await socket.join(roomId);
+
+        return room.router.rtpCapabilities;
+    };
+
+    const handleCreateWebRtcTransports = async (socket: RoomSocket) => {
+        const roomId = requireRoomId(socket);
+
+        const transports = await roomService.createWebRtcTransports(
+            roomId,
+            socket.id
         );
+        const { sendTransport, receiveTransport } = transports ?? {};
+        if (!sendTransport || !receiveTransport) {
+            throw Error('Unable to create transports');
+        }
 
-        try {
-            const transports = await roomService.createWebRtcTransports(
-                roomId,
-                socket.id
-            );
-            if (!transports) {
-                throw Error('transport not found');
-            }
+        log.info(`Socket ${socket.id} has transports in room ${roomId}`);
 
-            const sendTransport = transports.sendTransport;
-            const receiveTransport = transports.receiveTransport;
-            if (!sendTransport || !receiveTransport) {
-                throw new Error(
-                    'Either send or receive transports are not found to sent to client'
-                );
-            }
-
-            const sendTranportData = {
+        // only what the client needs to create its copy of each transport
+        return {
+            sendTransportData: {
                 id: sendTransport.id,
                 iceParameters: sendTransport.iceParameters,
                 iceCandidates: sendTransport.iceCandidates,
                 dtlsParameters: sendTransport.dtlsParameters,
-            };
-
-            const receiveTranportData = {
+            },
+            receiveTransportData: {
                 id: receiveTransport.id,
                 iceParameters: receiveTransport.iceParameters,
                 iceCandidates: receiveTransport.iceCandidates,
                 dtlsParameters: receiveTransport.dtlsParameters,
-            };
-
-            callback({
-                sendTransportData: sendTranportData,
-                receiveTransportData: receiveTranportData,
-            });
-
-            log.info(`Room ${roomId} has webRtcTransports created`);
-        } catch (err) {
-            console.error(err);
-            // @audit-issue what happens if there is an error
-            /* socket.emit('errorJoiningRoom', {
-                error: 'Unable to create webRtcTransport',
-            }); */
-        }
+            },
+        };
     };
 
     const handleTransportConnect = async (
         socket: RoomSocket,
-        data: {
-            roomId: string;
-            transportId: string;
-            dtlsParameters: DtlsParameters;
-        },
-        callback: CallableFunction
-    ): Promise<boolean> => {
-        // @audit-issue move this to service method and fix this method up a bit
-        const room = await roomService.getRoom(data.roomId);
-        if (!room) {
-            return false;
-        }
+        data: Parameters<ClientToServerEvents['transportConnect']>[0]
+    ) => {
+        const roomId = requireRoomId(socket);
 
-        const user = room.users.get(socket.id);
-        if (!user) {
-            return false;
-        }
-
-        // connect whichever of the user's transports the client asked for (send or receive)
-        const { sendTransport, receiveTransport } = user.transports;
-        const transport = [sendTransport, receiveTransport].find(
-            (t) => t?.id === data.transportId
+        const connected = await roomService.connectTransport(
+            roomId,
+            socket.id,
+            data.transportId,
+            data.dtlsParameters
         );
-        if (!transport) {
-            log.error(
-                `Transport ${data.transportId} not found for socket ${socket.id}`
-            );
-            return false;
+        if (!connected) {
+            throw Error(`Transport ${data.transportId} not found`);
         }
-
-        await transport.connect({
-            dtlsParameters: { ...data.dtlsParameters },
-        });
-
-        callback();
-
-        return true;
     };
 
     const handleMakeProducer = async (
         socket: RoomSocket,
-        data: {
-            roomId: string;
-            parameters: {
-                kind: MediaKind;
-                rtpParameters: RtpParameters;
-                appData: AppData;
-            };
-        },
-        callback: CallableFunction
-    ): Promise<boolean> => {
-        // @audit-issue move this to service method and fix this method up a bit
-        const room = await roomService.getRoom(data.roomId);
-        if (!room) {
-            return false;
+        data: Parameters<ClientToServerEvents['makeProducer']>[0]
+    ) => {
+        const roomId = requireRoomId(socket);
+
+        if (data.kind !== 'audio' && data.kind !== 'video') {
+            throw Error(`Invalid producer kind ${String(data.kind)}`);
         }
 
-        const user = room.users.get(socket.id);
-
-        // @todo handle this differentyl
-        if (!user) {
-            return false;
-        }
-
-        // creating users producer
-        // @todo use method for this
-        const producer = await user?.transports.sendTransport?.produce({
-            kind: data.parameters.kind,
-            rtpParameters: data.parameters.rtpParameters,
-        });
-
-        // @todo handle error in cabblack properly
+        const producer = await roomService.createProducer(
+            roomId,
+            socket.id,
+            data.kind,
+            data.rtpParameters
+        );
         if (!producer) {
-            return false;
+            throw Error('Unable to create producer');
         }
-
-        // storing producers in the user object
-        if (producer?.kind === 'video') {
-            user.producers.video = producer;
-        } else if (producer?.kind === 'audio') {
-            user.producers.audio = producer;
-        }
-
-        callback({ id: producer.id });
 
         // let everyone else in the room know they can consume this producer
-        socket.to(data.roomId).emit('newProducer', {
+        socket.to(roomId).emit('newProducer', {
             producerId: producer.id,
             userId: socket.id,
             kind: producer.kind,
         });
 
-        return true;
+        return { id: producer.id };
     };
 
-    const handleGetProducers = async (
-        roomId: string,
-        socket: RoomSocket,
-        callback: Parameters<ClientToServerEvents['getProducers']>[1]
-    ) => {
-        try {
-            callback(await roomService.getProducers(roomId, socket.id));
-        } catch (err) {
-            console.error(err);
-        }
+    const handleGetProducers = async (socket: RoomSocket) => {
+        const roomId = requireRoomId(socket);
+        return roomService.getProducers(roomId, socket.id);
     };
 
     const handleConsume = async (
         socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['consume']>[0],
-        callback: Parameters<ClientToServerEvents['consume']>[1]
+        data: Parameters<ClientToServerEvents['consume']>[0]
     ) => {
-        try {
-            // owner of the producer, so the client knows whose video this is
-            const producers = await roomService.getProducers(
-                data.roomId,
-                socket.id
-            );
-            const producerInfo = producers.find(
-                (p) => p.producerId === data.producerId
-            );
-            if (!producerInfo) {
-                throw Error(`Producer ${data.producerId} not found`);
-            }
+        const roomId = requireRoomId(socket);
 
-            const consumer = await roomService.createConsumer(
-                data.roomId,
-                socket.id,
-                data.producerId,
-                data.rtpCapabilities
-            );
-            if (!consumer) {
-                throw Error(`Unable to consume producer ${data.producerId}`);
-            }
-
-            callback({
-                id: consumer.id,
-                producerId: consumer.producerId,
-                kind: consumer.kind,
-                rtpParameters: consumer.rtpParameters,
-                userId: producerInfo.userId,
-            });
-        } catch (err) {
-            console.error(err);
+        // owner of the producer, so the client knows whose video this is
+        const producers = await roomService.getProducers(roomId, socket.id);
+        const producerInfo = producers.find(
+            (p) => p.producerId === data.producerId
+        );
+        if (!producerInfo) {
+            throw Error(`Producer ${data.producerId} not found`);
         }
+
+        const consumer = await roomService.createConsumer(
+            roomId,
+            socket.id,
+            data.producerId,
+            data.rtpCapabilities
+        );
+        if (!consumer) {
+            throw Error(`Unable to consume producer ${data.producerId}`);
+        }
+
+        return {
+            id: consumer.id,
+            producerId: consumer.producerId,
+            kind: consumer.kind,
+            rtpParameters: consumer.rtpParameters,
+            userId: producerInfo.userId,
+        };
     };
 
     const handleResumeConsumer = async (
         socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['resumeConsumer']>[0],
-        callback: Parameters<ClientToServerEvents['resumeConsumer']>[1]
+        data: Parameters<ClientToServerEvents['resumeConsumer']>[0]
     ) => {
-        try {
-            const resumed = await roomService.resumeConsumer(
-                data.roomId,
-                socket.id,
-                data.consumerId
-            );
-            if (!resumed) {
-                throw Error(`Consumer ${data.consumerId} not found`);
-            }
-            callback();
-        } catch (err) {
-            console.error(err);
+        const roomId = requireRoomId(socket);
+
+        const resumed = await roomService.resumeConsumer(
+            roomId,
+            socket.id,
+            data.consumerId
+        );
+        if (!resumed) {
+            throw Error(`Consumer ${data.consumerId} not found`);
         }
     };
 
-    const handleDisconnect = async (roomId: string, socket: RoomSocket) => {
+    const handleDisconnect = async (socket: RoomSocket) => {
+        const { roomId } = socket.data;
+        if (!roomId) {
+            return; // never joined a room, nothing to clean up
+        }
+
         log.info(`Socket ${socket.id} has disconnected from room ${roomId}`);
 
         try {
             const left = await roomService.leaveRoom(roomId, socket.id);
             if (!left) {
-                throw Error('Unable to leave room');
+                throw Error('User was not in the room');
             }
 
-            // try to delete - won't happen if 1 user is left
-            const deleted = await roomService.deleteRoom(roomId);
+            // tell the others to remove this user's video and consumers
+            socket.to(roomId).emit('removeUserVideo', socket.id);
 
-            // @todo debug lines
-            if (deleted) {
+            // deleted only if this was the last user
+            if (await roomService.deleteRoom(roomId)) {
                 log.info(`Room ${roomId} has been deleted`);
-            } else {
-                log.info(`Room ${roomId} has NOT been deleted`);
             }
-
-            socket.to(roomId).emit('removeUserVideo', socket.id); // @todo should this be here? Also might need to handle cleanup on server and with usesr
         } catch (err) {
-            console.error(err);
-            // @todo what happens if there is an error
+            const error = err instanceof Error ? err.message : String(err);
+            log.error(`[disconnect] socket ${socket.id}: ${error}`);
         }
     };
 
     io.on('connection', (socket: RoomSocket) => {
-        log.info(
-            `Socket ${socket.id} has connected, but has not requested to join any rooms.`
-        );
+        log.info(`Socket ${socket.id} has connected to /v2.`);
 
         socket.on('joinRoom', (roomId, callback) =>
-            handleJoinRoom(roomId, socket, callback)
+            respond('joinRoom', socket, callback, () =>
+                handleJoinRoom(socket, roomId)
+            )
         );
 
-        socket.on('createWebRtcTransports', (roomId, callback) =>
-            handleCreateWebRtcTransports(roomId, socket, callback)
+        socket.on('createWebRtcTransports', (_data, callback) =>
+            respond('createWebRtcTransports', socket, callback, () =>
+                handleCreateWebRtcTransports(socket)
+            )
         );
 
-        socket.on('transportConnect', (data, callback) => {
-            handleTransportConnect(socket, data, callback);
-        });
+        socket.on('transportConnect', (data, callback) =>
+            respond('transportConnect', socket, callback, () =>
+                handleTransportConnect(socket, data)
+            )
+        );
 
-        socket.on('makeProducer', (data, callback) => {
-            handleMakeProducer(socket, data, callback);
-        });
+        socket.on('makeProducer', (data, callback) =>
+            respond('makeProducer', socket, callback, () =>
+                handleMakeProducer(socket, data)
+            )
+        );
 
-        socket.on('getProducers', (roomId, callback) =>
-            handleGetProducers(roomId, socket, callback)
+        socket.on('getProducers', (_data, callback) =>
+            respond('getProducers', socket, callback, () =>
+                handleGetProducers(socket)
+            )
         );
 
         socket.on('consume', (data, callback) =>
-            handleConsume(socket, data, callback)
+            respond('consume', socket, callback, () =>
+                handleConsume(socket, data)
+            )
         );
 
         socket.on('resumeConsumer', (data, callback) =>
-            handleResumeConsumer(socket, data, callback)
+            respond('resumeConsumer', socket, callback, () =>
+                handleResumeConsumer(socket, data)
+            )
         );
+
+        // registered once per socket, so it can't run twice
+        socket.on('disconnect', () => handleDisconnect(socket));
     });
 };
