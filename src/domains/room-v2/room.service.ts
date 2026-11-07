@@ -1,6 +1,11 @@
 import { v6 as uuidv6 } from 'uuid';
 import type { types as mediasoupTypes } from 'mediasoup';
-import type { Producer } from 'mediasoup/types';
+import type {
+    Consumer,
+    MediaKind,
+    Producer,
+    RtpCapabilities,
+} from 'mediasoup/types';
 
 type TransportsType = {
     sendTransport: mediasoupTypes.WebRtcTransport | undefined;
@@ -14,6 +19,14 @@ type UserType = {
         video: Producer | undefined;
         audio: Producer | undefined;
     };
+    // consumers this user receives on their receive transport, by consumer id
+    consumers: Map<string, Consumer>;
+};
+
+export type ProducerInfo = {
+    producerId: string;
+    userId: string;
+    kind: MediaKind;
 };
 
 type RoomType = {
@@ -39,6 +52,21 @@ export interface IRoomService {
         roomId: string,
         userId: string
     ) => Promise<TransportsType | null>;
+    getProducers: (
+        roomId: string,
+        exceptUserId: string
+    ) => Promise<ProducerInfo[]>;
+    createConsumer: (
+        roomId: string,
+        userId: string,
+        producerId: string,
+        rtpCapabilities: RtpCapabilities
+    ) => Promise<Consumer | null>;
+    resumeConsumer: (
+        roomId: string,
+        userId: string,
+        consumerId: string
+    ) => Promise<boolean>;
     getRoom: (roomId: string) => Promise<RoomType | null>;
     getUser: (roomId: string, userId: string) => Promise<UserType | null>;
     deleteRoom: (roomId: string) => Promise<boolean>;
@@ -69,6 +97,7 @@ export const createRoomService = ({
                 video: undefined,
                 audio: undefined,
             },
+            consumers: new Map(),
         };
     };
 
@@ -162,6 +191,86 @@ export const createRoomService = ({
         return transports;
     };
 
+    // producers of every user in the room except `exceptUserId` (the user asking)
+    const getProducers = async (
+        roomId: string,
+        exceptUserId: string
+    ): Promise<ProducerInfo[]> => {
+        const room = await rooms.get(roomId);
+        if (!room) {
+            return [];
+        }
+
+        const producers: ProducerInfo[] = [];
+        for (const user of room.users.values()) {
+            if (user.userId === exceptUserId) {
+                continue;
+            }
+            for (const producer of [
+                user.producers.video,
+                user.producers.audio,
+            ]) {
+                if (producer && !producer.closed) {
+                    producers.push({
+                        producerId: producer.id,
+                        userId: user.userId,
+                        kind: producer.kind,
+                    });
+                }
+            }
+        }
+        return producers;
+    };
+
+    // creates a paused consumer of `producerId` on the user's receive transport
+    const createConsumer = async (
+        roomId: string,
+        userId: string,
+        producerId: string,
+        rtpCapabilities: RtpCapabilities
+    ): Promise<Consumer | null> => {
+        const room = await rooms.get(roomId);
+        const user = room?.users.get(userId);
+        const receiveTransport = user?.transports.receiveTransport;
+        if (!room || !user || !receiveTransport) {
+            return null;
+        }
+
+        // can this user's device decode the producer's codec?
+        if (!room.router.canConsume({ producerId, rtpCapabilities })) {
+            return null;
+        }
+
+        // paused until the client has created its side and asks to resume
+        const consumer = await receiveTransport.consume({
+            producerId,
+            rtpCapabilities,
+            paused: true,
+        });
+
+        // drop our reference once mediasoup closes the consumer itself
+        user.consumers.set(consumer.id, consumer);
+        consumer.on('transportclose', () => user.consumers.delete(consumer.id));
+        consumer.on('producerclose', () => user.consumers.delete(consumer.id));
+
+        return consumer;
+    };
+
+    const resumeConsumer = async (
+        roomId: string,
+        userId: string,
+        consumerId: string
+    ): Promise<boolean> => {
+        const user = await getUser(roomId, userId);
+        const consumer = user?.consumers.get(consumerId);
+        if (!consumer) {
+            return false;
+        }
+
+        await consumer.resume();
+        return true;
+    };
+
     const getRoom = async (roomId: string): Promise<RoomType | null> => {
         return (await rooms.get(roomId)) ?? null;
     };
@@ -222,10 +331,17 @@ export const createRoomService = ({
     ): Promise<boolean> => {
         const room = await rooms.get(roomId);
 
+        const user = room?.users.get(userId);
+
         // if user doesn't exist, false
-        if (!room || !room.users.has(userId)) {
+        if (!room || !user) {
             return false;
         }
+
+        // closing the transports closes this user's producers and consumers;
+        // other users' consumers of these producers then fire 'producerclose'
+        user.transports.sendTransport?.close();
+        user.transports.receiveTransport?.close();
 
         room.users.delete(userId);
         return true;
@@ -236,6 +352,9 @@ export const createRoomService = ({
         createRoom,
         createWebRtcTransports,
         getWebRtcTransports,
+        getProducers,
+        createConsumer,
+        resumeConsumer,
         getRoom,
         getUser,
         deleteRoom,

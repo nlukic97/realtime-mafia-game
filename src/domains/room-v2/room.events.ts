@@ -8,6 +8,18 @@ import type {
     RtpParameters,
 } from 'mediasoup/types';
 import type { CallbackFunction } from 'node:ffi';
+import type { ProducerInfo } from './room.service.ts';
+
+export type { ProducerInfo };
+
+// what the server sends back so the client can create its side of a consumer
+export type ConsumerData = {
+    id: string;
+    producerId: string;
+    kind: MediaKind;
+    rtpParameters: RtpParameters;
+    userId: string; // the user who owns the consumed producer
+};
 
 // Events browser sends to the server
 export interface ClientToServerEvents {
@@ -48,11 +60,27 @@ export interface ClientToServerEvents {
         },
         callback: CallbackFunction
     ) => void;
+    getProducers: (
+        roomId: string,
+        callback: (producers: ProducerInfo[]) => void
+    ) => void;
+    consume: (
+        data: {
+            roomId: string;
+            producerId: string;
+            rtpCapabilities: mediasoupTypes.RtpCapabilities;
+        },
+        callback: (consumer: ConsumerData) => void
+    ) => void;
+    resumeConsumer: (
+        data: { roomId: string; consumerId: string },
+        callback: () => void
+    ) => void;
 }
 
 // Events server sends to the browser
 export interface ServerToClientEvents {
-    userConnected: (socketId: string) => void;
+    newProducer: (producer: ProducerInfo) => void;
     removeUserVideo: (socketId: string) => void;
 }
 

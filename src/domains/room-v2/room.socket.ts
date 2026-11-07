@@ -42,8 +42,6 @@ export const registerRoomSocket = (
 
             await socket.join(roomId);
 
-            socket.to(roomId).emit('userConnected', socket.id);
-
             socket.on('disconnect', () => handleDisconnect(roomId, socket));
 
             // @audit-info line
@@ -109,7 +107,7 @@ export const registerRoomSocket = (
                 receiveTransportData: receiveTranportData,
             });
 
-            log.info(`Room ${roomId} has webRtcTransport created`);
+            log.info(`Room ${roomId} has webRtcTransports created`);
         } catch (err) {
             console.error(err);
             // @audit-issue what happens if there is an error
@@ -134,7 +132,24 @@ export const registerRoomSocket = (
             return false;
         }
 
-        await room.users.get(socket.id)?.transports.sendTransport?.connect({
+        const user = room.users.get(socket.id);
+        if (!user) {
+            return false;
+        }
+
+        // connect whichever of the user's transports the client asked for (send or receive)
+        const { sendTransport, receiveTransport } = user.transports;
+        const transport = [sendTransport, receiveTransport].find(
+            (t) => t?.id === data.transportId
+        );
+        if (!transport) {
+            log.error(
+                `Transport ${data.transportId} not found for socket ${socket.id}`
+            );
+            return false;
+        }
+
+        await transport.connect({
             dtlsParameters: { ...data.dtlsParameters },
         });
 
@@ -189,7 +204,86 @@ export const registerRoomSocket = (
 
         callback({ id: producer.id });
 
+        // let everyone else in the room know they can consume this producer
+        socket.to(data.roomId).emit('newProducer', {
+            producerId: producer.id,
+            userId: socket.id,
+            kind: producer.kind,
+        });
+
         return true;
+    };
+
+    const handleGetProducers = async (
+        roomId: string,
+        socket: RoomSocket,
+        callback: Parameters<ClientToServerEvents['getProducers']>[1]
+    ) => {
+        try {
+            callback(await roomService.getProducers(roomId, socket.id));
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    const handleConsume = async (
+        socket: RoomSocket,
+        data: Parameters<ClientToServerEvents['consume']>[0],
+        callback: Parameters<ClientToServerEvents['consume']>[1]
+    ) => {
+        try {
+            // owner of the producer, so the client knows whose video this is
+            const producers = await roomService.getProducers(
+                data.roomId,
+                socket.id
+            );
+            const producerInfo = producers.find(
+                (p) => p.producerId === data.producerId
+            );
+            if (!producerInfo) {
+                throw Error(`Producer ${data.producerId} not found`);
+            }
+
+            const consumer = await roomService.createConsumer(
+                data.roomId,
+                socket.id,
+                data.producerId,
+                data.rtpCapabilities
+            );
+            if (!consumer) {
+                throw Error(`Unable to consume producer ${data.producerId}`);
+            }
+
+            callback({
+                id: consumer.id,
+                producerId: consumer.producerId,
+                kind: consumer.kind,
+                rtpParameters: consumer.rtpParameters,
+                userId: producerInfo.userId,
+            });
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    const handleResumeConsumer = async (
+        socket: RoomSocket,
+        data: Parameters<ClientToServerEvents['resumeConsumer']>[0],
+        callback: Parameters<ClientToServerEvents['resumeConsumer']>[1]
+    ) => {
+        try {
+            const resumed = await roomService.resumeConsumer(
+                data.roomId,
+                socket.id,
+                data.consumerId
+            );
+            if (!resumed) {
+                throw Error(`Consumer ${data.consumerId} not found`);
+            }
+            callback();
+        } catch (err) {
+            console.error(err);
+        }
     };
 
     const handleDisconnect = async (roomId: string, socket: RoomSocket) => {
@@ -238,5 +332,17 @@ export const registerRoomSocket = (
         socket.on('makeProducer', (data, callback) => {
             handleMakeProducer(socket, data, callback);
         });
+
+        socket.on('getProducers', (roomId, callback) =>
+            handleGetProducers(roomId, socket, callback)
+        );
+
+        socket.on('consume', (data, callback) =>
+            handleConsume(socket, data, callback)
+        );
+
+        socket.on('resumeConsumer', (data, callback) =>
+            handleResumeConsumer(socket, data, callback)
+        );
     });
 };
