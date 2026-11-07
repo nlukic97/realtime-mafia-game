@@ -22,5 +22,5 @@ Implement the mediasoup sfu to support up to 8 video participants per room.
 
 - potentially later this can be can be configured but for now minimum is fixed
 
-7. if user leaves, their transports needs closing (which closes their producers), and other users should remove their video
-8. if all users leave room, delete the room (router) and clear any data associated with it in server
+7. ✅ if user leaves, their transports needs closing (which closes their producers), and other users should remove their video
+8. ✅ if all users leave room, delete the room (router) and clear any data associated with it in server
