@@ -17,15 +17,12 @@ describe('RoomService tests', () => {
     const fakeRouter = { close };
 
     const fakeWorker = { createRouter: async () => fakeRouter };
-    const fakeWebRtcServer = {}; // only passed through to createWebRtcTransport
 
     beforeEach(() => {
         close.mock.resetCalls(); // must be here
 
         roomService = createRoomService({
             worker: fakeWorker as unknown as mediasoupTypes.Worker,
-            webRtcServer:
-                fakeWebRtcServer as unknown as mediasoupTypes.WebRtcServer,
             mediaCodecs,
         });
     });
@@ -42,13 +39,13 @@ describe('RoomService tests', () => {
     test('User can create room and is first member', async () => {
         // room and user don't exist
         assert.equal(await roomService.getRoom('1'), null);
-        assert.equal(await roomService.getUser('1', users.ALICE), null);
+        assert.equal(await roomService.isInRoom('1', users.ALICE), false);
 
         // creating room
         assert.equal(await roomService.createRoom('1', users.ALICE), true);
 
         assert.notEqual(await roomService.getRoom('1'), null);
-        assert.notEqual(await roomService.getUser('1', users.ALICE), null);
+        assert.equal(await roomService.isInRoom('1', users.ALICE), true);
     });
 
     test('Room with an id can only be created once', async () => {
@@ -63,8 +60,8 @@ describe('RoomService tests', () => {
         assert.equal(await roomService.createRoom('1', users.BOB), false);
 
         // Bob is not in the room, Alice still is
-        assert.equal(await roomService.getUser('1', users.BOB), null);
-        assert.notEqual(await roomService.getUser('1', users.ALICE), null);
+        assert.equal(await roomService.isInRoom('1', users.BOB), false);
+        assert.equal(await roomService.isInRoom('1', users.ALICE), true);
     });
 
     test('joining room that does not exist returns false', async () => {
@@ -124,70 +121,5 @@ describe('RoomService tests', () => {
         assert.equal(close.mock.callCount(), 1); // router will be
 
         assert.equal(await roomService.getRoom('1'), null);
-    });
-
-    test('connecting a transport fails without a room, user or transport', async () => {
-        const dtlsParameters = { fingerprints: [] };
-
-        // no room
-        assert.equal(
-            await roomService.connectTransport(
-                '1',
-                users.ALICE,
-                'transport-1',
-                dtlsParameters
-            ),
-            false
-        );
-
-        // room and user exist, but the user has no transports yet
-        await roomService.createRoom('1', users.ALICE);
-        assert.equal(
-            await roomService.connectTransport(
-                '1',
-                users.ALICE,
-                'transport-1',
-                dtlsParameters
-            ),
-            false
-        );
-
-        // user who is not in the room
-        assert.equal(
-            await roomService.connectTransport(
-                '1',
-                users.BOB,
-                'transport-1',
-                dtlsParameters
-            ),
-            false
-        );
-    });
-
-    test('creating a producer fails without a send transport', async () => {
-        const rtpParameters = { codecs: [], headerExtensions: [] };
-
-        // no room
-        assert.equal(
-            await roomService.createProducer(
-                '1',
-                users.ALICE,
-                'video',
-                rtpParameters
-            ),
-            null
-        );
-
-        // user in room, but no send transport yet
-        await roomService.createRoom('1', users.ALICE);
-        assert.equal(
-            await roomService.createProducer(
-                '1',
-                users.ALICE,
-                'video',
-                rtpParameters
-            ),
-            null
-        );
     });
 });

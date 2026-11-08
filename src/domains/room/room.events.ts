@@ -7,7 +7,7 @@ import type {
     RtpCapabilities,
     RtpParameters,
 } from 'mediasoup/types';
-import type { ProducerInfo } from './room.service.ts';
+import type { ProducerInfo } from './room.media.ts';
 
 export type { ProducerInfo };
 

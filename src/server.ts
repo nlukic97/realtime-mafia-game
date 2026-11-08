@@ -14,6 +14,7 @@ import { createRoomRouter } from './domains/room/room.routes.ts';
 import { registerRoomSocket } from './domains/room/room.socket.ts';
 import { initMediasoup } from './infra/mediasoup.server.ts';
 import { createRoomService } from './domains/room/room.service.ts';
+import { createRoomMediaService } from './domains/room/room.media.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
 import { mediaCodecs } from './config/mediasoup.ts';
 
@@ -58,13 +59,10 @@ app.set('views', __dirname + '/views');
  * - router handlers
  * - socket handlers
  */
-const roomService = createRoomService({
-    worker,
-    webRtcServer,
-    mediaCodecs,
-});
+const roomService = createRoomService({ worker, mediaCodecs });
+const mediaService = createRoomMediaService({ roomService, webRtcServer });
 app.use(createRoomRouter({ roomService }));
-registerRoomSocket(io, { log: Log, roomService });
+registerRoomSocket(io, { log: Log, roomService, mediaService });
 
 // static files (bundle, css) after the routes, so /room isn't treated as the views/room folder
 app.use(express.static(__dirname + '/views'));

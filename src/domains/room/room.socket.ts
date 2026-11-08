@@ -5,16 +5,18 @@ import type {
     RoomServer,
     RoomSocket,
 } from './room.events.ts';
+import type { IRoomMediaService } from './room.media.ts';
 import type { IRoomService } from './room.service.ts';
 
 type RoomSocketDeps = {
     log: Logger;
     roomService: IRoomService;
+    mediaService: IRoomMediaService;
 };
 
 export const registerRoomSocket = (
     io: RoomServer,
-    { log, roomService }: RoomSocketDeps
+    { log, roomService, mediaService }: RoomSocketDeps
 ) => {
     /**
      * Runs a handler and always answers the client's ack:
@@ -70,28 +72,28 @@ export const registerRoomSocket = (
             }
         }
 
-        const room = await roomService.getRoom(roomId);
-        if (!room) {
+        const router = await roomService.getRouter(roomId);
+        if (!router) {
             throw Error('Room not found');
         }
 
         socket.data.roomId = roomId;
         await socket.join(roomId);
 
-        return room.router.rtpCapabilities;
+        return router.rtpCapabilities;
     };
 
     const handleCreateWebRtcTransports = async (socket: RoomSocket) => {
         const roomId = requireRoomId(socket);
 
-        const transports = await roomService.createWebRtcTransports(
+        const transports = await mediaService.createWebRtcTransports(
             roomId,
             socket.id
         );
-        const { sendTransport, receiveTransport } = transports ?? {};
-        if (!sendTransport || !receiveTransport) {
+        if (!transports) {
             throw Error('Unable to create transports');
         }
+        const { sendTransport, receiveTransport } = transports;
 
         log.info(`Socket ${socket.id} has transports in room ${roomId}`);
 
@@ -118,7 +120,7 @@ export const registerRoomSocket = (
     ) => {
         const roomId = requireRoomId(socket);
 
-        const connected = await roomService.connectTransport(
+        const connected = await mediaService.connectTransport(
             roomId,
             socket.id,
             data.transportId,
@@ -139,7 +141,7 @@ export const registerRoomSocket = (
             throw Error(`Invalid producer kind ${String(data.kind)}`);
         }
 
-        const producer = await roomService.createProducer(
+        const producer = await mediaService.createProducer(
             roomId,
             socket.id,
             data.kind,
@@ -161,7 +163,7 @@ export const registerRoomSocket = (
 
     const handleGetProducers = async (socket: RoomSocket) => {
         const roomId = requireRoomId(socket);
-        return roomService.getProducers(roomId, socket.id);
+        return mediaService.getProducers(roomId, socket.id);
     };
 
     const handleConsume = async (
@@ -171,7 +173,7 @@ export const registerRoomSocket = (
         const roomId = requireRoomId(socket);
 
         // owner of the producer, so the client knows whose video this is
-        const producers = await roomService.getProducers(roomId, socket.id);
+        const producers = await mediaService.getProducers(roomId, socket.id);
         const producerInfo = producers.find(
             (p) => p.producerId === data.producerId
         );
@@ -179,7 +181,7 @@ export const registerRoomSocket = (
             throw Error(`Producer ${data.producerId} not found`);
         }
 
-        const consumer = await roomService.createConsumer(
+        const consumer = await mediaService.createConsumer(
             roomId,
             socket.id,
             data.producerId,
@@ -204,7 +206,7 @@ export const registerRoomSocket = (
     ) => {
         const roomId = requireRoomId(socket);
 
-        const resumed = await roomService.resumeConsumer(
+        const resumed = await mediaService.resumeConsumer(
             roomId,
             socket.id,
             data.consumerId
@@ -223,6 +225,8 @@ export const registerRoomSocket = (
         log.info(`Socket ${socket.id} has disconnected from room ${roomId}`);
 
         try {
+            // media first (closes transports → producers/consumers), then membership
+            mediaService.closeUser(roomId, socket.id);
             const left = await roomService.leaveRoom(roomId, socket.id);
             if (!left) {
                 throw Error('User was not in the room');
