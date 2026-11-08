@@ -35,7 +35,10 @@ export type ConsumerData = {
 // Events browser sends to the server.
 // Only joinRoom takes a roomId; after that the server uses the room stored on the socket.
 export interface ClientToServerEvents {
-    joinRoom: (roomId: string, callback: Ack<RtpCapabilities>) => void;
+    joinRoom: (
+        data: { roomId: string; nickname: string },
+        callback: Ack<RtpCapabilities>
+    ) => void;
     createWebRtcTransports: (
         data: Record<string, never>,
         callback: Ack<TransportsData>
@@ -72,6 +75,7 @@ export interface ServerToClientEvents {
 // per-socket data the server keeps (set on joinRoom)
 export type SocketData = {
     roomId?: string;
+    nickname?: string;
 };
 
 // Shortcuts so other files don't repeat the generics

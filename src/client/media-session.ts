@@ -10,6 +10,7 @@ import type { VideoGrid } from './video-grid.ts';
 type MediaSessionArgs = {
     socket: RoomClientSocket;
     roomId: string;
+    nickname: string;
     grid: VideoGrid;
     // problems that don't end the call (e.g. no camera), shown to the user
     onWarning: (message: string) => void;
@@ -25,6 +26,7 @@ const LOCAL_VIDEO_ID = 'local';
 export const createMediaSession = ({
     socket,
     roomId,
+    nickname,
     grid,
     onWarning,
 }: MediaSessionArgs): MediaSession => {
@@ -106,7 +108,10 @@ export const createMediaSession = ({
             return;
         }
 
-        grid.addVideo(LOCAL_VIDEO_ID, localStream, { muted: true });
+        grid.addVideo(LOCAL_VIDEO_ID, localStream, {
+            muted: true,
+            label: `${nickname} (you)`,
+        });
 
         // one after the other: the first one also connects the send transport
         producers.push(await sendTransport!.produce({ track: audioTrack }));
@@ -143,7 +148,7 @@ export const createMediaSession = ({
             }
             consumers.set(producer.producerId, consumer);
 
-            showRemoteTrack(producer.userId, consumer.track);
+            showRemoteTrack(producer, consumer.track);
 
             // the server-side consumer is paused until now
             await request(socket, 'resumeConsumer', {
@@ -156,7 +161,10 @@ export const createMediaSession = ({
     };
 
     // first track of a user creates their tile; the second joins the same stream
-    const showRemoteTrack = (userId: string, track: MediaStreamTrack) => {
+    const showRemoteTrack = (
+        { userId, nickname }: ProducerInfo,
+        track: MediaStreamTrack
+    ) => {
         const existingStream = remoteStreams.get(userId);
         if (existingStream) {
             existingStream.addTrack(track);
@@ -165,7 +173,7 @@ export const createMediaSession = ({
 
         const stream = new MediaStream([track]);
         remoteStreams.set(userId, stream);
-        grid.addVideo(userId, stream);
+        grid.addVideo(userId, stream, { label: nickname });
     };
 
     // a user left: remove their tile and our consumers of them
@@ -185,7 +193,11 @@ export const createMediaSession = ({
     const join = async () => {
         socket.on('removeUserVideo', removeRemoteUser);
 
-        const rtpCapabilities = await request(socket, 'joinRoom', roomId);
+        // fails with a readable error if e.g. the nickname is taken
+        const rtpCapabilities = await request(socket, 'joinRoom', {
+            roomId,
+            nickname,
+        });
         await device.load({ routerRtpCapabilities: rtpCapabilities });
 
         await createTransports();

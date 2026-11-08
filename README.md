@@ -6,6 +6,7 @@ A self-hosted video chat built with Node.js, Express, Socket.IO and [mediasoup](
 
 - **Lobby:** the homepage lists active rooms live, with how full each one is (e.g. `3/8`), and a button to create a new room. Share a room's URL to invite others.
 - **Up to 8 people per room**, enforced by the server.
+- **Nicknames:** you pick a nickname before joining (remembered in your browser). It must be unique within the room (the server checks), and is shown on your video tile.
 - **Watch-only fallback:** a user without camera/microphone access still sees and hears everyone else.
 - **Logging:** the server logs to `logs/node.log` (and to the console in development).
 

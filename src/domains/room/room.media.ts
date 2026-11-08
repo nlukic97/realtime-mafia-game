@@ -24,6 +24,7 @@ type UserMedia = {
 export type ProducerInfo = {
     producerId: string;
     userId: string;
+    nickname: string; // the producer owner's, for the video tile label
     kind: MediaKind;
 };
 
@@ -160,7 +161,7 @@ export const createRoomMediaService = ({
         roomId: string,
         exceptUserId: string
     ): Promise<ProducerInfo[]> => {
-        const producers: ProducerInfo[] = [];
+        const producers: { userId: string; producer: Producer }[] = [];
 
         for (const [userId, media] of rooms.get(roomId) ?? []) {
             if (userId === exceptUserId) {
@@ -168,15 +169,20 @@ export const createRoomMediaService = ({
             }
             for (const producer of media.producers.values()) {
                 if (!producer.closed) {
-                    producers.push({
-                        producerId: producer.id,
-                        userId,
-                        kind: producer.kind,
-                    });
+                    producers.push({ userId, producer });
                 }
             }
         }
-        return producers;
+
+        // add each owner's nickname (membership lives in the room service)
+        return Promise.all(
+            producers.map(async ({ userId, producer }) => ({
+                producerId: producer.id,
+                userId,
+                nickname: (await roomService.getNickname(roomId, userId)) ?? '',
+                kind: producer.kind,
+            }))
+        );
     };
 
     // creates a paused consumer of `producerId` on the user's receive transport

@@ -6,7 +6,9 @@ import type {
     RoomSocket,
 } from './room.events.ts';
 import type { IRoomMediaService } from './room.media.ts';
-import type { IRoomService, RoomChange } from './room.service.ts';
+import type { IRoomService, JoinResult, RoomChange } from './room.service.ts';
+
+const MAX_NICKNAME_LENGTH = 20;
 
 type RoomSocketDeps = {
     log: Logger;
@@ -55,22 +57,53 @@ export const registerRoomSocket = (
         return roomId;
     };
 
-    const handleJoinRoom = async (socket: RoomSocket, roomId: unknown) => {
+    // what the user sees when joining fails
+    const joinErrors: Record<Exclude<JoinResult, 'joined'>, string> = {
+        'no-room': 'Room not found',
+        'already-in-room': 'Already in this room',
+        'room-full': 'The room is full',
+        'nickname-taken': 'That nickname is already taken in this room',
+    };
+
+    const handleJoinRoom = async (
+        socket: RoomSocket,
+        data: { roomId?: unknown; nickname?: unknown } | undefined
+    ) => {
+        const roomId = data?.roomId;
         if (typeof roomId !== 'string' || !roomId) {
             throw Error('Invalid room id');
         }
+
+        const nickname =
+            typeof data?.nickname === 'string' ? data.nickname.trim() : '';
+        if (!nickname || nickname.length > MAX_NICKNAME_LENGTH) {
+            throw Error(
+                `Nickname must be 1-${MAX_NICKNAME_LENGTH} characters long`
+            );
+        }
+
         if (socket.data.roomId) {
             throw Error('Already in a room');
         }
 
-        log.info(`Socket ${socket.id} is entering room ${roomId}.`);
+        log.info(
+            `Socket ${socket.id} (${nickname}) is entering room ${roomId}.`
+        );
 
-        // create room, or join existing room
-        const created = await roomService.createRoom(roomId, socket.id);
+        // create room, or join existing room (which checks the nickname)
+        const created = await roomService.createRoom(
+            roomId,
+            socket.id,
+            nickname
+        );
         if (!created) {
-            const joined = await roomService.joinRoom(roomId, socket.id);
-            if (!joined) {
-                throw Error('Unable to join the room (it may be full)');
+            const result = await roomService.joinRoom(
+                roomId,
+                socket.id,
+                nickname
+            );
+            if (result !== 'joined') {
+                throw Error(joinErrors[result]);
             }
         }
 
@@ -80,6 +113,7 @@ export const registerRoomSocket = (
         }
 
         socket.data.roomId = roomId;
+        socket.data.nickname = nickname;
         await socket.join(roomId);
 
         const summary = await roomService.getRoomSummary(roomId);
@@ -165,6 +199,7 @@ export const registerRoomSocket = (
         socket.to(roomId).emit('newProducer', {
             producerId: producer.id,
             userId: socket.id,
+            nickname: socket.data.nickname ?? '',
             kind: producer.kind,
         });
 
@@ -264,9 +299,9 @@ export const registerRoomSocket = (
     io.on('connection', (socket: RoomSocket) => {
         log.info(`Socket ${socket.id} has connected.`);
 
-        socket.on('joinRoom', (roomId, callback) =>
+        socket.on('joinRoom', (data, callback) =>
             respond('joinRoom', socket, callback, () =>
-                handleJoinRoom(socket, roomId)
+                handleJoinRoom(socket, data)
             )
         );
 

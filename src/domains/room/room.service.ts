@@ -7,8 +7,15 @@ import type { types as mediasoupTypes } from 'mediasoup';
 type RoomType = {
     roomId: string;
     router: mediasoupTypes.Router;
-    users: Set<string>; // user ids (socket ids)
+    users: Map<string, string>; // user id (socket id) → nickname
 };
+
+export type JoinResult =
+    | 'joined'
+    | 'no-room'
+    | 'already-in-room'
+    | 'room-full'
+    | 'nickname-taken';
 
 // what other parts of the app (e.g. the lobby) may see about a room
 export type RoomSummary = {
@@ -29,13 +36,22 @@ type RoomServiceArgs = {
 
 export interface IRoomService {
     generateRandomRoomId: () => string;
-    createRoom: (roomId: string, userId: string) => Promise<boolean>;
-    joinRoom: (roomId: string, userId: string) => Promise<boolean>;
+    createRoom: (
+        roomId: string,
+        userId: string,
+        nickname: string
+    ) => Promise<boolean>;
+    joinRoom: (
+        roomId: string,
+        userId: string,
+        nickname: string
+    ) => Promise<JoinResult>;
     leaveRoom: (roomId: string, userId: string) => Promise<boolean>;
     deleteRoom: (roomId: string) => Promise<boolean>;
     getRoom: (roomId: string) => Promise<RoomType | null>;
     getRouter: (roomId: string) => Promise<mediasoupTypes.Router | null>;
     isInRoom: (roomId: string, userId: string) => Promise<boolean>;
+    getNickname: (roomId: string, userId: string) => Promise<string | null>;
     listRooms: () => Promise<RoomSummary[]>;
     getRoomSummary: (roomId: string) => Promise<RoomSummary | null>;
 }
@@ -63,7 +79,7 @@ export const createRoomService = ({
         return {
             roomId: roomId,
             router: router,
-            users: new Set(),
+            users: new Map(),
         };
     };
 
@@ -71,10 +87,15 @@ export const createRoomService = ({
         return uuidv6();
     };
 
+    // nicknames are compared without surrounding spaces and ignoring case
+    const _sameNickname = (a: string, b: string) =>
+        a.trim().toLowerCase() === b.trim().toLowerCase();
+
     // returns true if room was created, false if not (meaning it already exists)
     const createRoom = async (
         roomId: string,
-        userId: string
+        userId: string,
+        nickname: string
     ): Promise<boolean> => {
         if (rooms.has(roomId)) {
             return false;
@@ -86,7 +107,7 @@ export const createRoomService = ({
 
         try {
             const room = await roomPromise;
-            room.users.add(userId);
+            room.users.set(userId, nickname);
             return true;
         } catch (err) {
             rooms.delete(roomId);
@@ -94,23 +115,33 @@ export const createRoomService = ({
         }
     };
 
-    // returns true if user was added, false if not (no room, already in it, or full)
+    // adds the user to an existing room, or says why it can't.
+    // The checks and the add run with no await in between, so two users
+    // can't both take the last spot or the same nickname
     const joinRoom = async (
         roomId: string,
-        userId: string
-    ): Promise<boolean> => {
+        userId: string,
+        nickname: string
+    ): Promise<JoinResult> => {
         const room = await rooms.get(roomId);
 
-        if (!room || room.users.has(userId)) {
-            return false;
+        if (!room) {
+            return 'no-room';
         }
-
+        if (room.users.has(userId)) {
+            return 'already-in-room';
+        }
         if (room.users.size + 1 > MAX_USERS_PER_ROOM) {
-            return false;
+            return 'room-full';
+        }
+        for (const taken of room.users.values()) {
+            if (_sameNickname(taken, nickname)) {
+                return 'nickname-taken';
+            }
         }
 
-        room.users.add(userId);
-        return true;
+        room.users.set(userId, nickname);
+        return 'joined';
     };
 
     // returns true if user was removed, false if they weren't in the room.
@@ -172,6 +203,13 @@ export const createRoomService = ({
         return room ? _toSummary(room) : null;
     };
 
+    const getNickname = async (
+        roomId: string,
+        userId: string
+    ): Promise<string | null> => {
+        return (await rooms.get(roomId))?.users.get(userId) ?? null;
+    };
+
     return {
         generateRandomRoomId,
         createRoom,
@@ -181,6 +219,7 @@ export const createRoomService = ({
         getRoom,
         getRouter,
         isInRoom,
+        getNickname,
         listRooms,
         getRoomSummary,
     };

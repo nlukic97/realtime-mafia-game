@@ -25,6 +25,22 @@ const joinArea = getElement('#join-btn');
 const joinButton = getElement('#join-btn button');
 const callButtons = getElement('#buttons');
 const exitButton = getElement('#exit-btn');
+const nicknameInput = getElement('#nickname') as HTMLInputElement;
+
+// remember the last nickname in this browser (storage can be blocked, so try/catch)
+const NICKNAME_KEY = 'nickname';
+try {
+    nicknameInput.value = localStorage.getItem(NICKNAME_KEY) ?? '';
+} catch {
+    // no storage: start empty
+}
+const rememberNickname = (nickname: string) => {
+    try {
+        localStorage.setItem(NICKNAME_KEY, nickname);
+    } catch {
+        // no storage: nothing to remember
+    }
+};
 
 const grid = createVideoGrid(getElement('#video-grid'), getElement('#canvas'));
 window.addEventListener('resize', grid.layoutVideos);
@@ -50,10 +66,20 @@ const leaveCall = () => {
     showCallControls(false);
 };
 
-const joinCall = async () => {
+const joinCall = async (event: SubmitEvent) => {
+    event.preventDefault(); // a form submit would otherwise reload the page
     if (session) {
         return; // already in a call
     }
+
+    // the server checks it too (length, and that nobody in the room has it)
+    const nickname = nicknameInput.value.trim();
+    if (!nickname) {
+        showError('Please enter a nickname.');
+        return;
+    }
+    rememberNickname(nickname);
+
     showCallControls(true);
 
     const socket: RoomClientSocket = io();
@@ -70,6 +96,7 @@ const joinCall = async () => {
     session = createMediaSession({
         socket,
         roomId,
+        nickname,
         grid,
         onWarning: showError,
     });
@@ -84,5 +111,5 @@ const joinCall = async () => {
 };
 
 // registered once, however many times the user re-joins
-joinArea.addEventListener('click', joinCall);
+joinArea.addEventListener('submit', joinCall);
 exitButton.addEventListener('click', leaveCall);

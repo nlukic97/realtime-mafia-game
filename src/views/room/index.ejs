@@ -25,9 +25,17 @@
             >
             <div id="canvas">
                 <div id="video-grid"></div>
-                <div id="join-btn" class="text-center">
-                    <button>Join Call</button>
-                </div>
+                <form id="join-btn" class="text-center">
+                    <input
+                        id="nickname"
+                        type="text"
+                        placeholder="Your nickname"
+                        maxlength="20"
+                        required
+                        autocomplete="nickname"
+                    />
+                    <button type="submit">Join Call</button>
+                </form>
             </div>
             <div id="buttons" class="hidden">
                 <!-- <div id="toggleAudio"><i class="fas fa-microphone"></i></div>
