@@ -68,6 +68,8 @@ export interface IRoomService {
     lockRoom: (
         roomId: string
     ) => Promise<({ userId: string } & Member)[] | null>;
+    // lets people join again (a game ended); returns false if there's no room
+    unlockRoom: (roomId: string) => Promise<boolean>;
     listRooms: () => Promise<RoomSummary[]>;
     getRoomSummary: (roomId: string) => Promise<RoomSummary | null>;
 }
@@ -254,6 +256,15 @@ export const createRoomService = ({
         return _members(room);
     };
 
+    const unlockRoom = async (roomId: string) => {
+        const room = await rooms.get(roomId);
+        if (!room) {
+            return false;
+        }
+        room.locked = false;
+        return true;
+    };
+
     return {
         generateRandomRoomId,
         createRoom,
@@ -266,6 +277,7 @@ export const createRoomService = ({
         getNickname,
         getMembers,
         lockRoom,
+        unlockRoom,
         listRooms,
         getRoomSummary,
     };

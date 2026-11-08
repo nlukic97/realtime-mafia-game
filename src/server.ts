@@ -21,7 +21,6 @@ import {
     registerLobbySocket,
 } from './domains/lobby/lobby.socket.ts';
 import type { LobbyNamespace } from './domains/lobby/lobby.events.ts';
-import { createGameService } from './domains/game/game.service.ts';
 import { registerGameSocket } from './domains/game/game.socket.ts';
 import type { GameServer } from './domains/game/game.events.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
@@ -79,12 +78,11 @@ registerLobbySocket(lobby, { log: Log, roomService });
 
 // the game: same sockets as the call (default namespace), its own events
 // (cast for the same reason as the lobby's)
-const gameService = createGameService({ roomService });
 const notifyLobby = createLobbyNotifier(lobby);
 const game = registerGameSocket(io as unknown as GameServer, {
     log: Log,
-    gameService,
     roomService,
+    mediaService,
     notifyLobby,
 });
 

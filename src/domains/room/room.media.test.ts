@@ -19,6 +19,25 @@ const member = (nickname: string, playerId: string) => ({ nickname, playerId });
 const dtlsParameters = { fingerprints: [] };
 const rtpParameters = { codecs: [], headerExtensions: [] };
 
+// just enough of a mediasoup consumer: paused/resumed, with mocks to inspect
+const createFakeConsumer = (producerId: string) => {
+    const consumer = {
+        id: `consumer-${++nextId}`,
+        producerId,
+        paused: true, // consumers are created paused
+        closed: false,
+        on: mock.fn(),
+        pause: mock.fn(async () => {
+            consumer.paused = true;
+        }),
+        resume: mock.fn(async () => {
+            consumer.paused = false;
+        }),
+    };
+    return consumer;
+};
+type FakeConsumer = ReturnType<typeof createFakeConsumer>;
+
 // just enough of a mediasoup transport / producer for the media service
 let nextId = 0;
 const createFakeTransport = () => ({
@@ -31,6 +50,9 @@ const createFakeTransport = () => ({
         closed: false,
         close: mock.fn(),
     })),
+    consume: mock.fn(async ({ producerId }: { producerId: string }) =>
+        createFakeConsumer(producerId)
+    ),
 });
 type FakeTransport = ReturnType<typeof createFakeTransport>;
 
@@ -42,6 +64,7 @@ describe('RoomMediaService tests', () => {
         const fakeRouter = {
             close: mock.fn(),
             createWebRtcTransport: async () => createFakeTransport(),
+            canConsume: () => true,
         };
         const fakeWorker = { createRouter: async () => fakeRouter };
 
@@ -220,5 +243,83 @@ describe('RoomMediaService tests', () => {
         assert.equal(transports.sendTransport.close.mock.callCount(), 1);
         assert.equal(transports.receiveTransport.close.mock.callCount(), 1);
         assert.deepEqual(await mediaService.getProducers('1', users.BOB), []);
+    });
+
+    // Alice produces video; Bob gets a consumer of it (paused, client not ready yet)
+    const bobConsumesAlice = async () => {
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member('A', users.ALICE)
+        );
+        await roomService.joinRoom('1', users.BOB, member('B', users.BOB));
+        await createTransports('1', users.ALICE);
+        await createTransports('1', users.BOB);
+        const producer = await mediaService.createProducer(
+            '1',
+            users.ALICE,
+            'video',
+            rtpParameters
+        );
+        const consumer = (await mediaService.createConsumer(
+            '1',
+            users.BOB,
+            producer!.id,
+            { codecs: [] }
+        )) as unknown as FakeConsumer;
+        assert.ok(consumer);
+        return consumer;
+    };
+
+    test('without a policy, resuming a consumer just resumes it', async () => {
+        const consumer = await bobConsumesAlice();
+        assert.equal(
+            await mediaService.resumeConsumer('1', users.BOB, consumer.id),
+            true
+        );
+        assert.equal(consumer.paused, false);
+    });
+
+    test('a consumer the policy forbids stays paused, even when the client asks', async () => {
+        const consumer = await bobConsumesAlice();
+        const policy = mock.fn(() => false);
+        mediaService.setReceivePolicy(policy);
+
+        assert.equal(
+            await mediaService.resumeConsumer('1', users.BOB, consumer.id),
+            true // the client still gets an OK reply
+        );
+        assert.equal(consumer.paused, true);
+        assert.deepEqual(policy.mock.calls[0]?.arguments, [
+            '1',
+            users.BOB, // viewer
+            users.ALICE, // owner
+        ]);
+    });
+
+    test('applyPolicy pauses and resumes ready consumers as the rule changes', async () => {
+        const consumer = await bobConsumesAlice();
+        let allowed = true;
+        mediaService.setReceivePolicy(() => allowed);
+        await mediaService.resumeConsumer('1', users.BOB, consumer.id);
+        assert.equal(consumer.paused, false);
+
+        allowed = false; // e.g. night falls
+        await mediaService.applyPolicy('1');
+        assert.equal(consumer.paused, true);
+
+        allowed = true; // e.g. morning
+        await mediaService.applyPolicy('1');
+        assert.equal(consumer.paused, false);
+        assert.equal(consumer.resume.mock.callCount(), 2);
+    });
+
+    test('applyPolicy never resumes a consumer whose client is not ready yet', async () => {
+        const consumer = await bobConsumesAlice();
+        mediaService.setReceivePolicy(() => true);
+
+        await mediaService.applyPolicy('1');
+        assert.equal(consumer.paused, true);
+        assert.equal(consumer.resume.mock.callCount(), 0);
     });
 });

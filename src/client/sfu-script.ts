@@ -5,7 +5,17 @@
 
 import { io } from 'socket.io-client';
 import { createGamePanel, type GamePanel } from './game-panel.ts';
-import { createMediaSession, type MediaSession } from './media-session.ts';
+import {
+    animateGunshot,
+    playGunshotSound,
+    showKilledOverlay,
+    unlockAudio,
+} from './gunshot.ts';
+import {
+    createMediaSession,
+    LOCAL_VIDEO_ID,
+    type MediaSession,
+} from './media-session.ts';
 import type { RoomClientSocket } from './signaling.ts';
 import { createVideoGrid } from './video-grid.ts';
 
@@ -27,8 +37,14 @@ const joinButton = getElement('#join-btn button');
 const callButtons = getElement('#buttons');
 const exitButton = getElement('#exit-btn');
 const nicknameInput = getElement('#nickname') as HTMLInputElement;
-const gameStatus = getElement('#game-status');
-const startGameButton = getElement('#start-game') as HTMLButtonElement;
+const gameElements = {
+    bar: getElement('#game-bar'),
+    status: getElement('#game-status'),
+    announcement: getElement('#game-announcement'),
+    info: getElement('#game-info'),
+    startButton: getElement('#start-game') as HTMLButtonElement,
+    skipButton: getElement('#skip-vote') as HTMLButtonElement,
+};
 
 // remember the last nickname in this browser (storage can be blocked, so try/catch)
 const NICKNAME_KEY = 'nickname';
@@ -91,6 +107,7 @@ const leaveCall = () => {
 
 const joinCall = async (event: SubmitEvent) => {
     event.preventDefault(); // a form submit would otherwise reload the page
+    unlockAudio(); // this click lets the game play sounds later (the gunshot)
     if (session) {
         return; // already in a call
     }
@@ -127,19 +144,40 @@ const joinCall = async (event: SubmitEvent) => {
     gamePanel = createGamePanel({
         socket,
         grid,
-        status: gameStatus,
-        startButton: startGameButton,
+        elements: gameElements,
         onError: showError,
     });
 
     try {
         await session.join();
         await gamePanel.start();
+        playDemoIfAsked();
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         showError(`Could not join the call: ${message}`);
         leaveCall();
     }
+};
+
+// dev shortcut: /room/<id>?demo=gunshot plays the gunshot on your own tile after
+// joining, to try the effect without a whole game. Does nothing without the parameter
+const playDemoIfAsked = () => {
+    if (new URLSearchParams(window.location.search).get('demo') !== 'gunshot') {
+        return;
+    }
+    setTimeout(async () => {
+        const tile = grid.getTile(LOCAL_VIDEO_ID);
+        playGunshotSound();
+        if (tile) {
+            const removeHole = await animateGunshot(tile);
+            tile.classList.add('dead');
+            await showKilledOverlay();
+            setTimeout(() => {
+                removeHole();
+                tile.classList.remove('dead');
+            }, 2000);
+        }
+    }, 1500);
 };
 
 // leaving during a game kills your character, so ask first

@@ -7,7 +7,7 @@ A self-hosted video chat built with Node.js, Express, Socket.IO and [mediasoup](
 - **Lobby:** the homepage lists active rooms live, with how full each one is (e.g. `3/8`), and a button to create a new room. Share a room's URL to invite others.
 - **Up to 8 people per room**, enforced by the server.
 - **Nicknames:** you pick a nickname before joining (remembered in your browser). It must be unique within the room (the server checks), and is shown on your video tile.
-- **Mafia game (in progress):** with 5-8 players the host can start a game; everyone gets a secret role (Mafia, Doctor, Detective, Citizen) shown on their own video tile, and mafia see each other. The room is locked while a game runs, and leaving counts as dying. Night/day phases come next.
+- **Mafia game:** with 5-8 players the host starts a game and everyone gets a secret role (Mafia, Doctor, Detective, Citizen). Nights are played in turns (the mafia agree on a kill, the doctor heals, the detective checks), then a 2-minute day with public votes. Dead players see everything. The citizens win when all mafia are dead, the mafia when they can't be outvoted. The room is locked (and hidden from the lobby) while a game runs.
 - **Watch-only fallback:** a user without camera/microphone access still sees and hears everyone else.
 - **Logging:** the server logs to `logs/node.log` (and to the console in development).
 
@@ -31,9 +31,10 @@ src/
 │   ├── room.routes.ts         # /room, /room/:id
 │   └── room.events.ts         # Typed call events shared by server and client
 ├── domains/game/
-│   ├── game.service.ts        # Start rule, roles, alive/dead, per-player state (+ tests)
-│   ├── game.socket.ts         # startGame, getGameState, per-player gameState pushes
-│   ├── game.config.ts         # MIN_PLAYERS and the role table
+│   ├── game.service.ts        # Phases + timers, actions, per-player state (+ tests)
+│   ├── game.rules.ts          # Pure rules: night result, vote tally, winner, who sees which role (+ tests)
+│   ├── game.socket.ts         # Game actions, per-player gameState pushes
+│   ├── game.config.ts         # Player counts, role table, phase timings
 │   └── game.events.ts         # Typed game events
 ├── domains/lobby/
 │   ├── lobby.socket.ts        # /lobby namespace: full room list on connect, then changes

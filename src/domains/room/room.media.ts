@@ -13,13 +13,27 @@ import type { IRoomService } from './room.service.ts';
 // Per-user mediasoup objects: two transports, a producer per kind, and the
 // consumers of everyone else. Uses the room service for the router and membership.
 
+// a consumer, plus whose media it carries and whether its client is ready for it
+type ConsumerEntry = {
+    consumer: Consumer;
+    ownerUserId: string; // the user whose producer this consumes
+    ready: boolean; // the client created its side and asked to resume
+};
+
 type UserMedia = {
     sendTransport: WebRtcTransport;
     receiveTransport: WebRtcTransport;
     producers: Map<MediaKind, Producer>;
     // consumers this user receives on their receive transport, by consumer id
-    consumers: Map<string, Consumer>;
+    consumers: Map<string, ConsumerEntry>;
 };
+
+// may `viewerUserId` receive `ownerUserId`'s media right now? (e.g. the game's rules)
+export type ReceivePolicy = (
+    roomId: string,
+    viewerUserId: string,
+    ownerUserId: string
+) => boolean;
 
 export type ProducerInfo = {
     producerId: string;
@@ -69,6 +83,10 @@ export interface IRoomMediaService {
         consumerId: string
     ) => Promise<boolean>;
     closeUser: (roomId: string, userId: string) => void;
+    // who may receive whose media; consumers follow it from now on
+    setReceivePolicy: (policy: ReceivePolicy) => void;
+    // pause / resume every ready consumer in the room to match the policy
+    applyPolicy: (roomId: string) => Promise<void>;
 }
 
 export const createRoomMediaService = ({
@@ -77,6 +95,12 @@ export const createRoomMediaService = ({
 }: RoomMediaServiceArgs): IRoomMediaService => {
     // roomId → userId → that user's media
     const rooms = new Map<string, Map<string, UserMedia>>();
+
+    // without a policy (no game), everyone receives everyone
+    let policy: ReceivePolicy = () => true;
+    const setReceivePolicy = (newPolicy: ReceivePolicy) => {
+        policy = newPolicy;
+    };
 
     const getUserMedia = (roomId: string, userId: string) =>
         rooms.get(roomId)?.get(userId);
@@ -198,6 +222,14 @@ export const createRoomMediaService = ({
             return null;
         }
 
+        // whose producer is this? (the policy decides per owner)
+        const ownerUserId = [...(rooms.get(roomId) ?? [])].find(([, m]) =>
+            [...m.producers.values()].some((p) => p.id === producerId)
+        )?.[0];
+        if (!ownerUserId) {
+            return null;
+        }
+
         // can this user's device decode the producer's codec?
         if (!router.canConsume({ producerId, rtpCapabilities })) {
             return null;
@@ -211,7 +243,11 @@ export const createRoomMediaService = ({
         });
 
         // drop our reference once mediasoup closes the consumer itself
-        media.consumers.set(consumer.id, consumer);
+        media.consumers.set(consumer.id, {
+            consumer,
+            ownerUserId,
+            ready: false,
+        });
         consumer.on('transportclose', () =>
             media.consumers.delete(consumer.id)
         );
@@ -225,15 +261,50 @@ export const createRoomMediaService = ({
         userId: string,
         consumerId: string
     ): Promise<boolean> => {
-        const consumer = getUserMedia(roomId, userId)?.consumers.get(
-            consumerId
-        );
-        if (!consumer) {
+        const entry = getUserMedia(roomId, userId)?.consumers.get(consumerId);
+        if (!entry) {
             return false;
         }
 
-        await consumer.resume();
+        // the client is ready; whether media actually flows is the policy's call.
+        // Asking to resume can't get around it: if not allowed, it stays paused
+        entry.ready = true;
+        if (policy(roomId, userId, entry.ownerUserId)) {
+            await entry.consumer.resume();
+        }
         return true;
+    };
+
+    const applyPolicy = async (roomId: string) => {
+        const changes: Promise<void>[] = [];
+
+        for (const [viewerUserId, media] of rooms.get(roomId) ?? []) {
+            for (const {
+                consumer,
+                ownerUserId,
+                ready,
+            } of media.consumers.values()) {
+                if (!ready || consumer.closed) {
+                    continue; // resumeConsumer applies the policy once it's ready
+                }
+                const allowed = policy(roomId, viewerUserId, ownerUserId);
+                if (allowed && consumer.paused) {
+                    changes.push(consumer.resume()); // also asks for a fresh keyframe
+                } else if (!allowed && !consumer.paused) {
+                    changes.push(consumer.pause());
+                }
+            }
+        }
+
+        const results = await Promise.allSettled(changes);
+        for (const result of results) {
+            if (result.status === 'rejected') {
+                console.error(
+                    'Pausing/resuming a consumer failed',
+                    result.reason
+                );
+            }
+        }
     };
 
     // closing the transports closes this user's producers and consumers;
@@ -262,5 +333,7 @@ export const createRoomMediaService = ({
         createConsumer,
         resumeConsumer,
         closeUser,
+        setReceivePolicy,
+        applyPolicy,
     };
 };

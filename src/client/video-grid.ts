@@ -1,9 +1,23 @@
-// Everything about <video> elements on the page. Knows nothing about mediasoup.
+// Everything about <video> tiles on the page. Knows nothing about mediasoup or game rules.
 
 import type { Role } from '../domains/game/game.events.ts';
 
-// how a tile looks during a game: a role (border color + name) and/or dead
-export type TileStyle = { role?: Role; dead?: boolean };
+// a button on a tile (e.g. "Kill", "Heal", "Vote"), colored by the acting role
+export type TileAction = {
+    label: string;
+    color: Role;
+    onClick: () => void;
+};
+
+// how a tile looks during a game
+export type TileDecoration = {
+    role?: Role; // border color + role name in the label
+    dead?: boolean;
+    asleep?: boolean; // alive, but you aren't receiving them (night): frozen + "Sleeping"
+    voters?: string[]; // nicknames of who voted for this player (public)
+    note?: string; // a small extra line, e.g. "proposed" or "checked: mafia"
+    actions?: TileAction[];
+};
 
 const ROLE_NAMES: Record<Role, string> = {
     mafia: 'Mafia',
@@ -21,24 +35,40 @@ export type VideoGrid = {
     removeVideo: (id: string) => void;
     removeAllVideos: () => void;
     layoutVideos: () => void;
-    // replaces every tile's style; tiles added later get theirs when they appear
-    setTileStyles: (styles: Map<string, TileStyle>) => void;
+    // replaces every tile's decoration; tiles added later get theirs when they appear
+    setDecorations: (decorations: Map<string, TileDecoration>) => void;
+    // empty tiles for players without a video (no camera yet, or none at all),
+    // so they can still be shown and targeted; removes ones no longer listed
+    syncPlaceholders: (labels: Map<string, string>) => void;
+    // the tile element, e.g. to draw an effect on it
+    getTile: (id: string) => HTMLElement | undefined;
+    // the order tiles appear in (e.g. join order); ids not listed go last
+    setOrder: (ids: string[]) => void;
 };
 
 type Tile = {
     tile: HTMLDivElement;
     video: HTMLVideoElement;
     label: HTMLSpanElement;
+    extras: HTMLDivElement; // voters, note and action buttons
     name: string; // the nickname part of the label
+    placeholder: boolean; // no stream, just a stand-in
 };
 
 export const createVideoGrid = (
     container: HTMLElement,
     canvas: HTMLElement
 ): VideoGrid => {
-    // one tile (a <video> + a label) per id: a user id, or 'local' for our own preview
+    // one tile per id: a user id, or 'local' for our own preview
     const tiles = new Map<string, Tile>();
-    let styles = new Map<string, TileStyle>();
+    let decorations = new Map<string, TileDecoration>();
+    let order = new Map<string, number>(); // id → position
+
+    // the grid is a flex container, so CSS `order` places a tile without moving it
+    // in the DOM (moving a <video> element can make it pause)
+    const applyOrder = (id: string, tile: HTMLElement) => {
+        tile.style.order = String(order.get(id) ?? order.size);
+    };
 
     // fewer, bigger tiles for small calls; smaller tiles as the call grows
     const layoutVideos = () => {
@@ -50,8 +80,16 @@ export const createVideoGrid = (
         }
     };
 
-    const applyStyle = (id: string, entry: Tile) => {
-        const { role, dead = false } = styles.get(id) ?? {};
+    // textContent everywhere: a nickname can't inject HTML
+    const decorate = (id: string, entry: Tile) => {
+        const {
+            role,
+            dead = false,
+            asleep = false,
+            voters = [],
+            note,
+            actions = [],
+        } = decorations.get(id) ?? {};
 
         if (role) {
             entry.tile.dataset.role = role; // the CSS colors the border by role
@@ -59,6 +97,7 @@ export const createVideoGrid = (
             delete entry.tile.dataset.role;
         }
         entry.tile.classList.toggle('dead', dead);
+        entry.tile.classList.toggle('asleep', asleep);
 
         const parts = [entry.name];
         if (role) {
@@ -66,10 +105,76 @@ export const createVideoGrid = (
         }
         if (dead) {
             parts.push('Dead');
+        } else if (asleep) {
+            parts.push('Sleeping');
         }
-        // textContent: a nickname can't inject HTML
         entry.label.textContent = parts.filter(Boolean).join(' · ');
         entry.label.classList.toggle('hidden', !entry.label.textContent);
+
+        const children: HTMLElement[] = [];
+        if (voters.length > 0) {
+            const votes = document.createElement('div');
+            votes.className = 'tile-votes';
+            votes.textContent = `Votes (${voters.length}): ${voters.join(', ')}`;
+            children.push(votes);
+        }
+        if (note) {
+            const noteElement = document.createElement('div');
+            noteElement.className = 'tile-note';
+            noteElement.textContent = note;
+            children.push(noteElement);
+        }
+        if (actions.length > 0) {
+            const buttons = document.createElement('div');
+            buttons.className = 'tile-actions';
+            for (const action of actions) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'action-btn';
+                button.dataset.color = action.color;
+                button.textContent = action.label;
+                button.addEventListener('click', action.onClick);
+                buttons.append(button);
+            }
+            children.push(buttons);
+        }
+        entry.extras.replaceChildren(...children);
+    };
+
+    const createTile = (
+        id: string,
+        label: string,
+        placeholder: boolean
+    ): Tile => {
+        const video = document.createElement('video');
+        video.playsInline = true;
+
+        const labelElement = document.createElement('span');
+        labelElement.className = 'video-label';
+
+        const extras = document.createElement('div');
+        extras.className = 'tile-extras';
+
+        const tile = document.createElement('div');
+        tile.className = 'video-tile';
+        tile.classList.toggle('placeholder', placeholder);
+        tile.append(video, labelElement, extras);
+
+        const entry = {
+            tile,
+            video,
+            label: labelElement,
+            extras,
+            name: label,
+            placeholder,
+        };
+        tiles.set(id, entry);
+        decorate(id, entry);
+
+        applyOrder(id, tile);
+        container.append(tile);
+        layoutVideos();
+        return entry;
     };
 
     const removeVideo = (id: string) => {
@@ -88,10 +193,9 @@ export const createVideoGrid = (
         stream: MediaStream,
         { muted = false, label = '' }: { muted?: boolean; label?: string } = {}
     ) => {
-        removeVideo(id); // never two tiles for the same id
+        removeVideo(id); // never two tiles for the same id (replaces a placeholder)
 
-        const video = document.createElement('video');
-        video.playsInline = true;
+        const { video } = createTile(id, label, false);
         video.muted = muted; // true for our own preview, so we don't hear ourselves
         video.srcObject = stream;
         video.addEventListener('loadedmetadata', () => {
@@ -99,20 +203,6 @@ export const createVideoGrid = (
                 .play()
                 .catch((err) => console.warn('Video did not play', err));
         });
-
-        const labelElement = document.createElement('span');
-        labelElement.className = 'video-label';
-
-        const tile = document.createElement('div');
-        tile.className = 'video-tile';
-        tile.append(video, labelElement);
-
-        const entry = { tile, video, label: labelElement, name: label };
-        tiles.set(id, entry);
-        applyStyle(id, entry);
-
-        container.append(tile);
-        layoutVideos();
     };
 
     const removeAllVideos = () => {
@@ -121,10 +211,23 @@ export const createVideoGrid = (
         }
     };
 
-    const setTileStyles = (newStyles: Map<string, TileStyle>) => {
-        styles = newStyles;
+    const setDecorations = (newDecorations: Map<string, TileDecoration>) => {
+        decorations = newDecorations;
         for (const [id, entry] of tiles) {
-            applyStyle(id, entry);
+            decorate(id, entry);
+        }
+    };
+
+    const syncPlaceholders = (labels: Map<string, string>) => {
+        for (const [id, entry] of [...tiles]) {
+            if (entry.placeholder && !labels.has(id)) {
+                removeVideo(id);
+            }
+        }
+        for (const [id, label] of labels) {
+            if (!tiles.has(id)) {
+                createTile(id, label, true);
+            }
         }
     };
 
@@ -133,6 +236,14 @@ export const createVideoGrid = (
         removeVideo,
         removeAllVideos,
         layoutVideos,
-        setTileStyles,
+        setDecorations,
+        getTile: (id: string) => tiles.get(id)?.tile,
+        setOrder: (ids: string[]) => {
+            order = new Map(ids.map((id, index) => [id, index]));
+            for (const [id, { tile }] of tiles) {
+                applyOrder(id, tile);
+            }
+        },
+        syncPlaceholders,
     };
 };

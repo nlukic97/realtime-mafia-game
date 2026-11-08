@@ -296,32 +296,113 @@ video {
     pointer-events: none;
 }
 
-/* game: status text and the host's start button in the bottom bar */
-#game-status {
+/* game: the bar above the call buttons (status, announcements, buttons) */
+#game-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 20px;
+    padding: 8px 16px;
+    background-color: rgb(38, 37, 37);
+    border-top: 1px solid rgba(248, 248, 248, 0.219);
     color: #fff;
     font-family:
         'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
     font-size: 18px;
 }
 
-#start-game {
-    padding: 10px 20px;
-    font-size: 18px;
+#game-status {
+    font-variant-numeric: tabular-nums; /* the countdown doesn't wobble */
+}
+
+#game-announcement {
+    font-weight: bold;
+    color: #ffd54f;
+}
+
+#game-info {
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 15px;
+}
+
+#start-game,
+#skip-vote {
+    padding: 8px 18px;
+    font-size: 16px;
     color: #fff;
     background-color: #2e7d32;
     border: none;
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
-}
-
-#start-game:hover {
-    background-color: #388e3c;
 }
 
 #start-game:disabled {
     background-color: rgb(58, 57, 57);
     color: rgba(255, 255, 255, 0.4);
     cursor: not-allowed;
+}
+
+/* game: votes, notes and action buttons on a tile (top right) */
+.tile-extras {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    max-width: 70%;
+}
+
+.tile-votes,
+.tile-note {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 13px;
+    text-align: right;
+}
+
+.tile-actions {
+    display: flex;
+    gap: 6px;
+}
+
+/* action buttons (and Skip vote) in the acting player's role color */
+.action-btn,
+#skip-vote {
+    padding: 6px 14px;
+    border: none;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+}
+.action-btn:hover,
+#skip-vote:hover {
+    filter: brightness(1.15);
+}
+[data-color='mafia'] {
+    background-color: #d32f2f;
+}
+[data-color='doctor'] {
+    background-color: #2e7d32;
+}
+[data-color='detective'] {
+    background-color: #1976d2;
+}
+[data-color='citizen'] {
+    background-color: #757575;
+}
+
+/* players without video (yet): a dark stand-in tile */
+.video-tile.placeholder video {
+    width: 300px;
+    background-color: rgb(20, 20, 20);
 }
 
 /* game: role colors on video tiles (drawn inside the tile, so the layout doesn't shift) */
@@ -358,4 +439,184 @@ video {
 /* game: dead players are dimmed */
 .video-tile.dead video {
     filter: grayscale(1) brightness(0.5);
+}
+
+/* game: the gunshot (morning kill) */
+.video-tile video {
+    transition: filter 0.8s ease; /* the fade to grey/dark after the shot */
+}
+
+.gunshot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.video-tile.gunshot-hit {
+    animation: gunshot-shake 0.35s ease-out;
+}
+
+/* the muzzle flash: a white layer that fades out at once */
+.video-tile.gunshot-hit::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-color: #fff;
+    pointer-events: none;
+    animation: gunshot-flash 0.15s ease-out forwards;
+}
+
+@keyframes gunshot-flash {
+    from {
+        opacity: 0.95;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes gunshot-shake {
+    0% {
+        transform: translate(0, 0);
+    }
+    20% {
+        transform: translate(-7px, 3px);
+    }
+    40% {
+        transform: translate(6px, -4px);
+    }
+    60% {
+        transform: translate(-4px, 2px);
+    }
+    80% {
+        transform: translate(2px, -1px);
+    }
+    100% {
+        transform: translate(0, 0);
+    }
+}
+
+/* the victim's own screen */
+.killed-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.8);
+    color: #d32f2f;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 3rem;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+    animation: killed-overlay 2.8s ease forwards;
+}
+
+@keyframes killed-overlay {
+    0% {
+        opacity: 0;
+    }
+    15% {
+        opacity: 1;
+    }
+    75% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .video-tile.gunshot-hit {
+        animation: none;
+    }
+    .video-tile.gunshot-hit::after {
+        display: none;
+    }
+}
+
+/* game: full-screen messages (dawn, the night's result, the winner) */
+.screen-message {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    background-color: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 3rem;
+    text-align: center;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    animation: screen-message-in 0.8s ease forwards;
+}
+
+.screen-message[data-tone='dawn'] {
+    color: #ffd54f;
+    font-style: italic;
+}
+.screen-message[data-tone='dusk'] {
+    color: #9fa8da;
+    font-style: italic;
+}
+.screen-message[data-tone='verdict'] {
+    color: #ffb74d;
+}
+/* the detective's result */
+.screen-message[data-tone='check-mafia'] {
+    color: #ef5350;
+    font-weight: bold;
+}
+.screen-message[data-tone='check-clear'] {
+    color: #64b5f6;
+    font-weight: bold;
+}
+.screen-message[data-tone='death'],
+.screen-message[data-tone='mafia'] {
+    color: #ef5350;
+}
+.screen-message[data-tone='attempt'] {
+    color: #81c784;
+}
+.screen-message[data-tone='citizens'] {
+    color: #64b5f6;
+}
+
+/* the winner: shown, then fades away so the revealed roles can be seen */
+.screen-message.fade-out {
+    animation: screen-message-fade 6s ease forwards;
+}
+
+@keyframes screen-message-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes screen-message-fade {
+    0% {
+        opacity: 0;
+    }
+    10% {
+        opacity: 1;
+    }
+    75% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        visibility: hidden;
+    }
 }
