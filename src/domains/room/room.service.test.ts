@@ -10,6 +10,9 @@ const users = {
     BOB: 'Bob',
 };
 
+// a room member; the user id doubles as the playerId in these tests
+const member = (nickname: string, playerId: string) => ({ nickname, playerId });
+
 describe('RoomService tests', () => {
     let roomService: IRoomService;
 
@@ -28,7 +31,11 @@ describe('RoomService tests', () => {
     });
 
     test('creating room creates expected object', async () => {
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
         const room = await roomService.getRoom('1');
 
         assert.equal(room?.roomId, '1');
@@ -43,7 +50,11 @@ describe('RoomService tests', () => {
 
         // creating room
         assert.equal(
-            await roomService.createRoom('1', users.ALICE, users.ALICE),
+            await roomService.createRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             true
         );
 
@@ -57,14 +68,22 @@ describe('RoomService tests', () => {
 
         // creating room
         assert.equal(
-            await roomService.createRoom('1', users.ALICE, users.ALICE),
+            await roomService.createRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             true
         );
         assert.notEqual(await roomService.getRoom('1'), null);
 
         // unable to create room
         assert.equal(
-            await roomService.createRoom('1', users.BOB, users.BOB),
+            await roomService.createRoom(
+                '1',
+                users.BOB,
+                member(users.BOB, users.BOB)
+            ),
             false
         );
 
@@ -75,7 +94,11 @@ describe('RoomService tests', () => {
 
     test('joining room that does not exist returns no-room', async () => {
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, users.BOB),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member(users.BOB, users.BOB)
+            ),
             'no-room'
         );
     });
@@ -83,25 +106,41 @@ describe('RoomService tests', () => {
     test('same user can not join the same room if they are already in it', async () => {
         // Alice creates and joins room 1
         assert.equal(
-            await roomService.createRoom('1', users.ALICE, users.ALICE),
+            await roomService.createRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             true
         );
 
         // Alice tries to join same room again
         assert.equal(
-            await roomService.joinRoom('1', users.ALICE, users.ALICE),
+            await roomService.joinRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             'already-in-room'
         );
 
         // Bob joins room
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, users.BOB),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member(users.BOB, users.BOB)
+            ),
             'joined'
         );
 
         // Bob can't re-join room
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, users.BOB),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member(users.BOB, users.BOB)
+            ),
             'already-in-room'
         );
     });
@@ -109,11 +148,19 @@ describe('RoomService tests', () => {
     test('user can leave room after joining', async () => {
         // user creates room (and joins is), and Bob joins - 2 users in room
         assert.equal(
-            await roomService.createRoom('1', users.ALICE, users.ALICE),
+            await roomService.createRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             true
         );
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, users.BOB),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member(users.BOB, users.BOB)
+            ),
             'joined'
         );
         const room = await roomService.getRoom('1');
@@ -135,7 +182,11 @@ describe('RoomService tests', () => {
 
         // alice creates room, and is only member
         assert.equal(
-            await roomService.createRoom('1', users.ALICE, users.ALICE),
+            await roomService.createRoom(
+                '1',
+                users.ALICE,
+                member(users.ALICE, users.ALICE)
+            ),
             true
         );
         const room = await roomService.getRoom('1');
@@ -159,73 +210,185 @@ describe('RoomService tests', () => {
     test('listRooms shows each room with its user count', async () => {
         assert.deepEqual(await roomService.listRooms(), []);
 
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
-        await roomService.joinRoom('1', users.BOB, users.BOB);
-        await roomService.createRoom('2', users.BOB, users.BOB);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
+        await roomService.joinRoom(
+            '1',
+            users.BOB,
+            member(users.BOB, users.BOB)
+        );
+        await roomService.createRoom(
+            '2',
+            users.BOB,
+            member(users.BOB, users.BOB)
+        );
 
         assert.deepEqual(await roomService.listRooms(), [
-            { roomId: '1', userCount: 2, maxUsers: 8 },
-            { roomId: '2', userCount: 1, maxUsers: 8 },
+            { roomId: '1', userCount: 2, maxUsers: 8, locked: false },
+            { roomId: '2', userCount: 1, maxUsers: 8, locked: false },
         ]);
 
         assert.deepEqual(await roomService.getRoomSummary('1'), {
             roomId: '1',
             userCount: 2,
             maxUsers: 8,
+            locked: false,
         });
         assert.equal(await roomService.getRoomSummary('nope'), null);
 
         await roomService.leaveRoom('2', users.BOB);
         await roomService.deleteRoom('2');
         assert.deepEqual(await roomService.listRooms(), [
-            { roomId: '1', userCount: 2, maxUsers: 8 },
+            { roomId: '1', userCount: 2, maxUsers: 8, locked: false },
         ]);
     });
 
     test('a nickname can only be used once per room', async () => {
-        await roomService.createRoom('1', users.ALICE, 'Neo');
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member('Neo', users.ALICE)
+        );
 
         // same nickname, also with different case or spaces
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, 'Neo'),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member('Neo', users.BOB)
+            ),
             'nickname-taken'
         );
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, '  neo '),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member('  neo ', users.BOB)
+            ),
             'nickname-taken'
         );
         assert.equal(await roomService.isInRoom('1', users.BOB), false);
 
         // a different nickname works, and the same one is fine in another room
         assert.equal(
-            await roomService.joinRoom('1', users.BOB, 'Trinity'),
+            await roomService.joinRoom(
+                '1',
+                users.BOB,
+                member('Trinity', users.BOB)
+            ),
             'joined'
         );
-        assert.equal(await roomService.createRoom('2', users.BOB, 'Neo'), true);
+        assert.equal(
+            await roomService.createRoom(
+                '2',
+                users.BOB,
+                member('Neo', users.BOB)
+            ),
+            true
+        );
 
         // once Neo leaves, the nickname is free again
         await roomService.leaveRoom('1', users.ALICE);
-        assert.equal(await roomService.joinRoom('1', 'Carol', 'Neo'), 'joined');
+        assert.equal(
+            await roomService.joinRoom('1', 'Carol', member('Neo', 'Carol')),
+            'joined'
+        );
     });
 
     test('a full room rejects the 9th user', async () => {
-        await roomService.createRoom('1', 'user-0', 'player-0');
+        await roomService.createRoom(
+            '1',
+            'user-0',
+            member('player-0', 'user-0')
+        );
         const results = await Promise.all(
             [1, 2, 3, 4, 5, 6, 7].map((i) =>
-                roomService.joinRoom('1', `user-${i}`, `player-${i}`)
+                roomService.joinRoom(
+                    '1',
+                    `user-${i}`,
+                    member(`player-${i}`, `user-${i}`)
+                )
             )
         );
         assert.ok(results.every((result) => result === 'joined'));
         assert.equal(
-            await roomService.joinRoom('1', 'user-8', 'player-8'),
+            await roomService.joinRoom(
+                '1',
+                'user-8',
+                member('player-8', 'user-8')
+            ),
             'room-full'
         );
     });
 
     test('getNickname returns the nickname a user joined with', async () => {
-        await roomService.createRoom('1', users.ALICE, 'Neo');
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member('Neo', users.ALICE)
+        );
         assert.equal(await roomService.getNickname('1', users.ALICE), 'Neo');
         assert.equal(await roomService.getNickname('1', users.BOB), null);
         assert.equal(await roomService.getNickname('2', users.ALICE), null);
+    });
+
+    test('the same player (playerId) cannot join a room twice', async () => {
+        await roomService.createRoom(
+            '1',
+            'socket-1',
+            member('Neo', 'player-1')
+        );
+
+        // another socket (e.g. a second tab) with the same playerId
+        assert.equal(
+            await roomService.joinRoom(
+                '1',
+                'socket-2',
+                member('Trinity', 'player-1')
+            ),
+            'already-in-room'
+        );
+    });
+
+    test('members come back in join order', async () => {
+        await roomService.createRoom('1', users.ALICE, member('Neo', 'p1'));
+        await roomService.joinRoom('1', users.BOB, member('Trinity', 'p2'));
+
+        assert.deepEqual(await roomService.getMembers('1'), [
+            { userId: users.ALICE, nickname: 'Neo', playerId: 'p1' },
+            { userId: users.BOB, nickname: 'Trinity', playerId: 'p2' },
+        ]);
+        assert.deepEqual(await roomService.getMembers('nope'), []);
+    });
+
+    test('a locked room rejects new members', async () => {
+        assert.equal(await roomService.lockRoom('1'), null); // no room
+
+        await roomService.createRoom('1', users.ALICE, member('Neo', 'p1'));
+        const members = await roomService.lockRoom('1');
+        assert.deepEqual(
+            members?.map((m) => m.userId),
+            [users.ALICE]
+        );
+
+        assert.equal(
+            await roomService.joinRoom('1', users.BOB, member('Trinity', 'p2')),
+            'game-in-progress'
+        );
+    });
+
+    test('locked rooms are left out of the room list', async () => {
+        await roomService.createRoom('1', users.ALICE, member('Neo', 'p1'));
+        await roomService.createRoom('2', users.BOB, member('Trinity', 'p2'));
+        await roomService.lockRoom('1');
+
+        assert.deepEqual(
+            (await roomService.listRooms()).map((room) => room.roomId),
+            ['2']
+        );
+        assert.equal((await roomService.getRoomSummary('1'))?.locked, true);
     });
 });

@@ -26,9 +26,16 @@ export const registerLobbySocket = (
     });
 };
 
-// sends a room change to every lobby page; passed to the room's socket handlers
+// sends a room change to every lobby page; passed to the room's and game's socket handlers
 export const createLobbyNotifier =
     (lobby: LobbyNamespace) => (change: RoomChange) => {
+        // a room with a running game can't be joined, so the lobby doesn't list it.
+        // Covers every update (e.g. someone leaving mid-game), so it never reappears
+        if (change.type !== 'deleted' && change.room.locked) {
+            lobby.emit('roomDeleted', change.room.roomId);
+            return;
+        }
+
         switch (change.type) {
             case 'created':
                 lobby.emit('roomCreated', change.room);

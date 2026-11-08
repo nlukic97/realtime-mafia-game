@@ -1,6 +1,6 @@
 import type Logger from '../../lib/Log.ts';
+import { createRespond } from '../../lib/socketAck.ts';
 import type {
-    AckResponse,
     ClientToServerEvents,
     RoomServer,
     RoomSocket,
@@ -9,6 +9,8 @@ import type { IRoomMediaService } from './room.media.ts';
 import type { IRoomService, JoinResult, RoomChange } from './room.service.ts';
 
 const MAX_NICKNAME_LENGTH = 20;
+// the browser's random id (e.g. crypto.randomUUID()); letters, digits and dashes
+const PLAYER_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
 type RoomSocketDeps = {
     log: Logger;
@@ -16,37 +18,24 @@ type RoomSocketDeps = {
     mediaService: IRoomMediaService;
     // tells the lobby a room was created, changed size or was deleted
     notifyLobby: (change: RoomChange) => void;
+    // tells the game someone joined or left (host, player count, deaths)
+    onMembersChanged: (
+        roomId: string,
+        change: { type: 'joined' | 'left'; userId: string }
+    ) => void;
 };
 
 export const registerRoomSocket = (
     io: RoomServer,
-    { log, roomService, mediaService, notifyLobby }: RoomSocketDeps
+    {
+        log,
+        roomService,
+        mediaService,
+        notifyLobby,
+        onMembersChanged,
+    }: RoomSocketDeps
 ) => {
-    /**
-     * Runs a handler and always answers the client's ack:
-     * { ok: true, data } on success, { ok: false, error } if the handler throws.
-     * Handlers just return data or throw, so no reply can be forgotten.
-     */
-    const respond = async <T>(
-        event: string,
-        socket: RoomSocket,
-        callback: ((response: AckResponse<T>) => void) | undefined,
-        handler: () => Promise<T>
-    ) => {
-        // a client could emit without an ack; there's no one to answer then
-        if (typeof callback !== 'function') {
-            log.warn(`[${event}] socket ${socket.id} sent no ack callback`);
-            return;
-        }
-
-        try {
-            callback({ ok: true, data: await handler() });
-        } catch (err) {
-            const error = err instanceof Error ? err.message : String(err);
-            log.error(`[${event}] socket ${socket.id}: ${error}`);
-            callback({ ok: false, error });
-        }
-    };
+    const respond = createRespond(log);
 
     // the room this socket joined; every event after joinRoom acts on it
     const requireRoomId = (socket: RoomSocket): string => {
@@ -61,13 +50,16 @@ export const registerRoomSocket = (
     const joinErrors: Record<Exclude<JoinResult, 'joined'>, string> = {
         'no-room': 'Room not found',
         'already-in-room': 'Already in this room',
+        'game-in-progress': 'A game is in progress in this room',
         'room-full': 'The room is full',
         'nickname-taken': 'That nickname is already taken in this room',
     };
 
     const handleJoinRoom = async (
         socket: RoomSocket,
-        data: { roomId?: unknown; nickname?: unknown } | undefined
+        data:
+            | { roomId?: unknown; nickname?: unknown; playerId?: unknown }
+            | undefined
     ) => {
         const roomId = data?.roomId;
         if (typeof roomId !== 'string' || !roomId) {
@@ -82,6 +74,11 @@ export const registerRoomSocket = (
             );
         }
 
+        const playerId = data?.playerId;
+        if (typeof playerId !== 'string' || !PLAYER_ID_PATTERN.test(playerId)) {
+            throw Error('Invalid player id');
+        }
+
         if (socket.data.roomId) {
             throw Error('Already in a room');
         }
@@ -91,16 +88,13 @@ export const registerRoomSocket = (
         );
 
         // create room, or join existing room (which checks the nickname)
-        const created = await roomService.createRoom(
-            roomId,
-            socket.id,
-            nickname
-        );
+        const member = { nickname, playerId };
+        const created = await roomService.createRoom(roomId, socket.id, member);
         if (!created) {
             const result = await roomService.joinRoom(
                 roomId,
                 socket.id,
-                nickname
+                member
             );
             if (result !== 'joined') {
                 throw Error(joinErrors[result]);
@@ -114,6 +108,7 @@ export const registerRoomSocket = (
 
         socket.data.roomId = roomId;
         socket.data.nickname = nickname;
+        socket.data.playerId = playerId;
         await socket.join(roomId);
 
         const summary = await roomService.getRoomSummary(roomId);
@@ -123,6 +118,7 @@ export const registerRoomSocket = (
                 room: summary,
             });
         }
+        onMembersChanged(roomId, { type: 'joined', userId: socket.id });
 
         return router.rtpCapabilities;
     };
@@ -290,6 +286,7 @@ export const registerRoomSocket = (
                     notifyLobby({ type: 'updated', room: summary });
                 }
             }
+            onMembersChanged(roomId, { type: 'left', userId: socket.id });
         } catch (err) {
             const error = err instanceof Error ? err.message : String(err);
             log.error(`[disconnect] socket ${socket.id}: ${error}`);

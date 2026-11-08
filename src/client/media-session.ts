@@ -11,6 +11,7 @@ type MediaSessionArgs = {
     socket: RoomClientSocket;
     roomId: string;
     nickname: string;
+    playerId: string;
     grid: VideoGrid;
     // problems that don't end the call (e.g. no camera), shown to the user
     onWarning: (message: string) => void;
@@ -21,12 +22,13 @@ export type MediaSession = {
     leave: () => void;
 };
 
-const LOCAL_VIDEO_ID = 'local';
+export const LOCAL_VIDEO_ID = 'local';
 
 export const createMediaSession = ({
     socket,
     roomId,
     nickname,
+    playerId,
     grid,
     onWarning,
 }: MediaSessionArgs): MediaSession => {
@@ -197,6 +199,7 @@ export const createMediaSession = ({
         const rtpCapabilities = await request(socket, 'joinRoom', {
             roomId,
             nickname,
+            playerId,
         });
         await device.load({ routerRtpCapabilities: rtpCapabilities });
 

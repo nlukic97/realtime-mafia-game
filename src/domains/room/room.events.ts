@@ -11,10 +11,9 @@ import type { ProducerInfo } from './room.media.ts';
 
 export type { ProducerInfo };
 
-// every ack reply: either the data, or an error message the client can show/log
-export type AckResponse<T = void> =
-    | { ok: true; data: T }
-    | { ok: false; error: string };
+import type { AckResponse } from '../../lib/socketAck.ts';
+
+export type { AckResponse };
 
 type Ack<T = void> = (response: AckResponse<T>) => void;
 
@@ -36,7 +35,7 @@ export type ConsumerData = {
 // Only joinRoom takes a roomId; after that the server uses the room stored on the socket.
 export interface ClientToServerEvents {
     joinRoom: (
-        data: { roomId: string; nickname: string },
+        data: { roomId: string; nickname: string; playerId: string },
         callback: Ack<RtpCapabilities>
     ) => void;
     createWebRtcTransports: (
@@ -76,6 +75,7 @@ export interface ServerToClientEvents {
 export type SocketData = {
     roomId?: string;
     nickname?: string;
+    playerId?: string;
 };
 
 // Shortcuts so other files don't repeat the generics

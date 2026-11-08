@@ -7,6 +7,7 @@ A self-hosted video chat built with Node.js, Express, Socket.IO and [mediasoup](
 - **Lobby:** the homepage lists active rooms live, with how full each one is (e.g. `3/8`), and a button to create a new room. Share a room's URL to invite others.
 - **Up to 8 people per room**, enforced by the server.
 - **Nicknames:** you pick a nickname before joining (remembered in your browser). It must be unique within the room (the server checks), and is shown on your video tile.
+- **Mafia game (in progress):** with 5-8 players the host can start a game; everyone gets a secret role (Mafia, Doctor, Detective, Citizen) shown on their own video tile, and mafia see each other. The room is locked while a game runs, and leaving counts as dying. Night/day phases come next.
 - **Watch-only fallback:** a user without camera/microphone access still sees and hears everyone else.
 - **Logging:** the server logs to `logs/node.log` (and to the console in development).
 
@@ -29,6 +30,11 @@ src/
 │   ├── room.socket.ts         # Socket.IO handlers for the call
 │   ├── room.routes.ts         # /room, /room/:id
 │   └── room.events.ts         # Typed call events shared by server and client
+├── domains/game/
+│   ├── game.service.ts        # Start rule, roles, alive/dead, per-player state (+ tests)
+│   ├── game.socket.ts         # startGame, getGameState, per-player gameState pushes
+│   ├── game.config.ts         # MIN_PLAYERS and the role table
+│   └── game.events.ts         # Typed game events
 ├── domains/lobby/
 │   ├── lobby.socket.ts        # /lobby namespace: full room list on connect, then changes
 │   ├── lobby.routes.ts        # / (the lobby page)

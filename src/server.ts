@@ -21,6 +21,9 @@ import {
     registerLobbySocket,
 } from './domains/lobby/lobby.socket.ts';
 import type { LobbyNamespace } from './domains/lobby/lobby.events.ts';
+import { createGameService } from './domains/game/game.service.ts';
+import { registerGameSocket } from './domains/game/game.socket.ts';
+import type { GameServer } from './domains/game/game.events.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
 import { mediaCodecs } from './config/mediasoup.ts';
 
@@ -74,13 +77,25 @@ const lobby = io.of('/lobby') as unknown as LobbyNamespace;
 app.use(createLobbyRouter());
 registerLobbySocket(lobby, { log: Log, roomService });
 
-// the call; its handlers tell the lobby when rooms change
+// the game: same sockets as the call (default namespace), its own events
+// (cast for the same reason as the lobby's)
+const gameService = createGameService({ roomService });
+const notifyLobby = createLobbyNotifier(lobby);
+const game = registerGameSocket(io as unknown as GameServer, {
+    log: Log,
+    gameService,
+    roomService,
+    notifyLobby,
+});
+
+// the call; its handlers tell the lobby and the game when rooms change
 app.use(createRoomRouter({ roomService }));
 registerRoomSocket(io, {
     log: Log,
     roomService,
     mediaService,
-    notifyLobby: createLobbyNotifier(lobby),
+    notifyLobby,
+    onMembersChanged: game.onMembersChanged,
 });
 
 // static files (bundle, css) after the routes, so /room isn't treated as the views/room folder

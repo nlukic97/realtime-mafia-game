@@ -295,3 +295,67 @@ video {
     font-size: 14px;
     pointer-events: none;
 }
+
+/* game: status text and the host's start button in the bottom bar */
+#game-status {
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 18px;
+}
+
+#start-game {
+    padding: 10px 20px;
+    font-size: 18px;
+    color: #fff;
+    background-color: #2e7d32;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+#start-game:hover {
+    background-color: #388e3c;
+}
+
+#start-game:disabled {
+    background-color: rgb(58, 57, 57);
+    color: rgba(255, 255, 255, 0.4);
+    cursor: not-allowed;
+}
+
+/* game: role colors on video tiles (drawn inside the tile, so the layout doesn't shift) */
+.video-tile[data-role] video {
+    outline: 5px solid transparent;
+    outline-offset: -5px;
+}
+.video-tile[data-role='mafia'] video {
+    outline-color: #d32f2f;
+}
+.video-tile[data-role='doctor'] video {
+    outline-color: #2e7d32;
+}
+.video-tile[data-role='detective'] video {
+    outline-color: #1976d2;
+}
+.video-tile[data-role='citizen'] video {
+    outline-color: #9e9e9e;
+}
+
+.video-tile[data-role='mafia'] .video-label {
+    background-color: rgba(211, 47, 47, 0.85);
+}
+.video-tile[data-role='doctor'] .video-label {
+    background-color: rgba(46, 125, 50, 0.85);
+}
+.video-tile[data-role='detective'] .video-label {
+    background-color: rgba(25, 118, 210, 0.85);
+}
+.video-tile[data-role='citizen'] .video-label {
+    background-color: rgba(97, 97, 97, 0.85);
+}
+
+/* game: dead players are dimmed */
+.video-tile.dead video {
+    filter: grayscale(1) brightness(0.5);
+}

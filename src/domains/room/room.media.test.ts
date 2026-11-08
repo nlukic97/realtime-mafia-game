@@ -13,6 +13,9 @@ const users = {
     BOB: 'Bob',
 };
 
+// a room member; the user id doubles as the playerId in these tests
+const member = (nickname: string, playerId: string) => ({ nickname, playerId });
+
 const dtlsParameters = { fingerprints: [] };
 const rtpParameters = { codecs: [], headerExtensions: [] };
 
@@ -67,7 +70,11 @@ describe('RoomMediaService tests', () => {
         assert.equal(await createTransports('1', users.ALICE), null);
 
         // room exists, but Bob isn't in it
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
         assert.equal(await createTransports('1', users.BOB), null);
 
         // Alice is in it: two different transports
@@ -80,7 +87,11 @@ describe('RoomMediaService tests', () => {
     });
 
     test('creating transports again closes the previous ones', async () => {
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
         const first = await createTransports('1', users.ALICE);
         assert.ok(first);
 
@@ -90,7 +101,11 @@ describe('RoomMediaService tests', () => {
     });
 
     test('connectTransport connects the transport with that id', async () => {
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
 
         // no transports yet
         assert.equal(
@@ -132,8 +147,16 @@ describe('RoomMediaService tests', () => {
     });
 
     test('producers are listed for everyone except their owner', async () => {
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
-        await roomService.joinRoom('1', users.BOB, users.BOB);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
+        await roomService.joinRoom(
+            '1',
+            users.BOB,
+            member(users.BOB, users.BOB)
+        );
 
         // no send transport yet
         assert.equal(
@@ -168,8 +191,16 @@ describe('RoomMediaService tests', () => {
     });
 
     test('closeUser closes transports and removes their producers', async () => {
-        await roomService.createRoom('1', users.ALICE, users.ALICE);
-        await roomService.joinRoom('1', users.BOB, users.BOB);
+        await roomService.createRoom(
+            '1',
+            users.ALICE,
+            member(users.ALICE, users.ALICE)
+        );
+        await roomService.joinRoom(
+            '1',
+            users.BOB,
+            member(users.BOB, users.BOB)
+        );
 
         const transports = await createTransports('1', users.ALICE);
         assert.ok(transports);

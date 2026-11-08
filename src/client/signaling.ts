@@ -1,9 +1,17 @@
 import type { Socket } from 'socket.io-client';
 import type {
     AckResponse,
-    ClientToServerEvents,
-    ServerToClientEvents,
+    ClientToServerEvents as RoomClientEvents,
+    ServerToClientEvents as RoomServerEvents,
 } from '../domains/room/room.events.ts';
+import type {
+    GameClientToServerEvents,
+    GameServerToClientEvents,
+} from '../domains/game/game.events.ts';
+
+// the call page's one socket carries both the call's and the game's events
+type ClientToServerEvents = RoomClientEvents & GameClientToServerEvents;
+type ServerToClientEvents = RoomServerEvents & GameServerToClientEvents;
 
 export type RoomClientSocket = Socket<
     ServerToClientEvents,

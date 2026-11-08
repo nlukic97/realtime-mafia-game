@@ -4,6 +4,7 @@
  */
 
 import { io } from 'socket.io-client';
+import { createGamePanel, type GamePanel } from './game-panel.ts';
 import { createMediaSession, type MediaSession } from './media-session.ts';
 import type { RoomClientSocket } from './signaling.ts';
 import { createVideoGrid } from './video-grid.ts';
@@ -26,6 +27,8 @@ const joinButton = getElement('#join-btn button');
 const callButtons = getElement('#buttons');
 const exitButton = getElement('#exit-btn');
 const nicknameInput = getElement('#nickname') as HTMLInputElement;
+const gameStatus = getElement('#game-status');
+const startGameButton = getElement('#start-game') as HTMLButtonElement;
 
 // remember the last nickname in this browser (storage can be blocked, so try/catch)
 const NICKNAME_KEY = 'nickname';
@@ -42,10 +45,28 @@ const rememberNickname = (nickname: string) => {
     }
 };
 
+// who this player is, across page reloads in this tab. sessionStorage (not
+// localStorage) so each tab is its own player: two tabs = two players
+const PLAYER_ID_KEY = 'playerId';
+const getPlayerId = (): string => {
+    try {
+        const saved = sessionStorage.getItem(PLAYER_ID_KEY);
+        if (saved) {
+            return saved;
+        }
+        const created = crypto.randomUUID();
+        sessionStorage.setItem(PLAYER_ID_KEY, created);
+        return created;
+    } catch {
+        return crypto.randomUUID(); // no storage: a new player each time
+    }
+};
+
 const grid = createVideoGrid(getElement('#video-grid'), getElement('#canvas'));
 window.addEventListener('resize', grid.layoutVideos);
 
 let session: MediaSession | undefined;
+let gamePanel: GamePanel | undefined;
 
 const showError = (message: string) => {
     console.error(message);
@@ -59,6 +80,8 @@ const showCallControls = (inCall: boolean) => {
 };
 
 const leaveCall = () => {
+    gamePanel?.stop();
+    gamePanel = undefined;
     session?.leave();
     session = undefined;
 
@@ -97,12 +120,21 @@ const joinCall = async (event: SubmitEvent) => {
         socket,
         roomId,
         nickname,
+        playerId: getPlayerId(),
         grid,
         onWarning: showError,
+    });
+    gamePanel = createGamePanel({
+        socket,
+        grid,
+        status: gameStatus,
+        startButton: startGameButton,
+        onError: showError,
     });
 
     try {
         await session.join();
+        await gamePanel.start();
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         showError(`Could not join the call: ${message}`);
@@ -110,6 +142,28 @@ const joinCall = async (event: SubmitEvent) => {
     }
 };
 
+// leaving during a game kills your character, so ask first
+const onExitClick = () => {
+    if (
+        gamePanel?.isPlayingAlive() &&
+        // eslint-disable-next-line no-alert -- temporary until the page has a dialog
+        !confirm(
+            "A game is in progress. If you leave, you'll be out of the game. Leave?"
+        )
+    ) {
+        return;
+    }
+    leaveCall();
+};
+
+// closing or reloading the tab: the browser shows its own "Leave site?" prompt
+// (its text can't be changed), only while we're alive in a running game
+window.addEventListener('beforeunload', (event) => {
+    if (gamePanel?.isPlayingAlive()) {
+        event.preventDefault();
+    }
+});
+
 // registered once, however many times the user re-joins
 joinArea.addEventListener('submit', joinCall);
-exitButton.addEventListener('click', leaveCall);
+exitButton.addEventListener('click', onExitClick);
