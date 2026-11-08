@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier';
 
 export default [
-    { ignores: ['src/views/sfu-script.js'] },
+    { ignores: ['src/views/sfu-script.js', 'src/views/lobby-script.js'] },
     js.configs.recommended,
     ...tseslint.configs.recommended,
     eslintConfigPrettier,

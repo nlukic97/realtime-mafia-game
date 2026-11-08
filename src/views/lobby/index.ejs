@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Zoom clone - Lobby</title>
+        <link rel="stylesheet" href="/style.css?v=25557" />
+
+        <script
+            src="https://kit.fontawesome.com/279db593be.js"
+            crossorigin="anonymous"
+        ></script>
+    </head>
+    <body>
+        <div id="main">
+            <a
+                href="https://github.com/nlukic97/WebRTC-video-chat"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                <i class="fab fa-github"></i> nlukic97</a
+            >
+            <div class="lobby">
+                <h1>Lobby</h1>
+                <a class="lobby-create" href="/room">Create room</a>
+
+                <h2>Active rooms</h2>
+                <ul id="room-list" class="lobby-rooms"></ul>
+                <p id="no-rooms" class="lobby-empty">No active rooms</p>
+            </div>
+        </div>
+        <script type="module" src="/lobby-script.js"></script>
+    </body>
+</html>

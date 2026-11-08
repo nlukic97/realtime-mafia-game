@@ -10,6 +10,18 @@ type RoomType = {
     users: Set<string>; // user ids (socket ids)
 };
 
+// what other parts of the app (e.g. the lobby) may see about a room
+export type RoomSummary = {
+    roomId: string;
+    userCount: number;
+    maxUsers: number;
+};
+
+// what the room's socket handlers report after a room changes (the lobby shows it)
+export type RoomChange =
+    | { type: 'created' | 'updated'; room: RoomSummary }
+    | { type: 'deleted'; roomId: string };
+
 type RoomServiceArgs = {
     worker: mediasoupTypes.Worker;
     mediaCodecs: mediasoupTypes.RouterRtpCodecCapability[];
@@ -24,6 +36,8 @@ export interface IRoomService {
     getRoom: (roomId: string) => Promise<RoomType | null>;
     getRouter: (roomId: string) => Promise<mediasoupTypes.Router | null>;
     isInRoom: (roomId: string, userId: string) => Promise<boolean>;
+    listRooms: () => Promise<RoomSummary[]>;
+    getRoomSummary: (roomId: string) => Promise<RoomSummary | null>;
 }
 
 const MAX_USERS_PER_ROOM = 8; // @todo potentially configurable as the game goes along
@@ -37,6 +51,12 @@ export const createRoomService = ({
      * so two users joining at once can't both create it
      */
     const rooms = new Map<string, Promise<RoomType>>();
+
+    const _toSummary = (room: RoomType): RoomSummary => ({
+        roomId: room.roomId,
+        userCount: room.users.size,
+        maxUsers: MAX_USERS_PER_ROOM,
+    });
 
     const _createNewRoomData = async (roomId: string): Promise<RoomType> => {
         const router = await worker.createRouter({ mediaCodecs });
@@ -137,6 +157,21 @@ export const createRoomService = ({
         return (await rooms.get(roomId))?.users.has(userId) ?? false;
     };
 
+    // rooms that finished being created (skips ones still creating or that failed)
+    const listRooms = async (): Promise<RoomSummary[]> => {
+        const results = await Promise.allSettled(rooms.values());
+        return results
+            .filter((r) => r.status === 'fulfilled')
+            .map((r) => _toSummary(r.value));
+    };
+
+    const getRoomSummary = async (
+        roomId: string
+    ): Promise<RoomSummary | null> => {
+        const room = await rooms.get(roomId);
+        return room ? _toSummary(room) : null;
+    };
+
     return {
         generateRandomRoomId,
         createRoom,
@@ -146,5 +181,7 @@ export const createRoomService = ({
         getRoom,
         getRouter,
         isInRoom,
+        listRooms,
+        getRoomSummary,
     };
 };

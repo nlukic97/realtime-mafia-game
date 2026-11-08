@@ -6,17 +6,19 @@ import type {
     RoomSocket,
 } from './room.events.ts';
 import type { IRoomMediaService } from './room.media.ts';
-import type { IRoomService } from './room.service.ts';
+import type { IRoomService, RoomChange } from './room.service.ts';
 
 type RoomSocketDeps = {
     log: Logger;
     roomService: IRoomService;
     mediaService: IRoomMediaService;
+    // tells the lobby a room was created, changed size or was deleted
+    notifyLobby: (change: RoomChange) => void;
 };
 
 export const registerRoomSocket = (
     io: RoomServer,
-    { log, roomService, mediaService }: RoomSocketDeps
+    { log, roomService, mediaService, notifyLobby }: RoomSocketDeps
 ) => {
     /**
      * Runs a handler and always answers the client's ack:
@@ -79,6 +81,14 @@ export const registerRoomSocket = (
 
         socket.data.roomId = roomId;
         await socket.join(roomId);
+
+        const summary = await roomService.getRoomSummary(roomId);
+        if (summary) {
+            notifyLobby({
+                type: created ? 'created' : 'updated',
+                room: summary,
+            });
+        }
 
         return router.rtpCapabilities;
     };
@@ -238,6 +248,12 @@ export const registerRoomSocket = (
             // deleted only if this was the last user
             if (await roomService.deleteRoom(roomId)) {
                 log.info(`Room ${roomId} has been deleted`);
+                notifyLobby({ type: 'deleted', roomId });
+            } else {
+                const summary = await roomService.getRoomSummary(roomId);
+                if (summary) {
+                    notifyLobby({ type: 'updated', room: summary });
+                }
             }
         } catch (err) {
             const error = err instanceof Error ? err.message : String(err);

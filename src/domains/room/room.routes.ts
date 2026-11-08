@@ -8,8 +8,6 @@ type RoomRoutesDeps = {
 export const createRoomRouter = ({ roomService }: RoomRoutesDeps): Router => {
     const router = Router();
 
-    router.get('/', (_, res) => res.redirect('/room'));
-
     // a new visitor gets a fresh room
     router.get('/room', (_, res) => {
         const roomId = roomService.generateRandomRoomId();

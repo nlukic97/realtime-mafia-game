@@ -3,3 +3,4 @@ node_modules
 cert
 .vscode
 src/views/sfu-script.js
+src/views/lobby-script.js

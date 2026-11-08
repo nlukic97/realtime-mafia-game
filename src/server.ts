@@ -15,6 +15,12 @@ import { registerRoomSocket } from './domains/room/room.socket.ts';
 import { initMediasoup } from './infra/mediasoup.server.ts';
 import { createRoomService } from './domains/room/room.service.ts';
 import { createRoomMediaService } from './domains/room/room.media.ts';
+import { createLobbyRouter } from './domains/lobby/lobby.routes.ts';
+import {
+    createLobbyNotifier,
+    registerLobbySocket,
+} from './domains/lobby/lobby.socket.ts';
+import type { LobbyNamespace } from './domains/lobby/lobby.events.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
 import { mediaCodecs } from './config/mediasoup.ts';
 
@@ -61,8 +67,21 @@ app.set('views', __dirname + '/views');
  */
 const roomService = createRoomService({ worker, mediaCodecs });
 const mediaService = createRoomMediaService({ roomService, webRtcServer });
+
+// lobby: the page at / and its live room list on the /lobby namespace.
+// socket.io types every namespace with the server's (call) events, hence the cast
+const lobby = io.of('/lobby') as unknown as LobbyNamespace;
+app.use(createLobbyRouter());
+registerLobbySocket(lobby, { log: Log, roomService });
+
+// the call; its handlers tell the lobby when rooms change
 app.use(createRoomRouter({ roomService }));
-registerRoomSocket(io, { log: Log, roomService, mediaService });
+registerRoomSocket(io, {
+    log: Log,
+    roomService,
+    mediaService,
+    notifyLobby: createLobbyNotifier(lobby),
+});
 
 // static files (bundle, css) after the routes, so /room isn't treated as the views/room folder
 app.use(express.static(__dirname + '/views'));

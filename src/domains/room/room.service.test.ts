@@ -122,4 +122,30 @@ describe('RoomService tests', () => {
 
         assert.equal(await roomService.getRoom('1'), null);
     });
+
+    test('listRooms shows each room with its user count', async () => {
+        assert.deepEqual(await roomService.listRooms(), []);
+
+        await roomService.createRoom('1', users.ALICE);
+        await roomService.joinRoom('1', users.BOB);
+        await roomService.createRoom('2', users.BOB);
+
+        assert.deepEqual(await roomService.listRooms(), [
+            { roomId: '1', userCount: 2, maxUsers: 8 },
+            { roomId: '2', userCount: 1, maxUsers: 8 },
+        ]);
+
+        assert.deepEqual(await roomService.getRoomSummary('1'), {
+            roomId: '1',
+            userCount: 2,
+            maxUsers: 8,
+        });
+        assert.equal(await roomService.getRoomSummary('nope'), null);
+
+        await roomService.leaveRoom('2', users.BOB);
+        await roomService.deleteRoom('2');
+        assert.deepEqual(await roomService.listRooms(), [
+            { roomId: '1', userCount: 2, maxUsers: 8 },
+        ]);
+    });
 });
