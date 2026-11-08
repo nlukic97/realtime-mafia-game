@@ -2,24 +2,18 @@ import Logger from './lib/Log.ts';
 import express from 'express';
 import { readFileSync } from 'fs';
 import { createHttpServer } from './infra/http.server.ts';
-import { createPeerServer } from './infra/peer.server.ts';
-import { iceServers as iceServersList } from './config/iceServers.ts';
 import {
     ENV,
     HOST,
     MEDIASOUP_ANNOUNCED_ADDRESS,
-    PEER_PORT,
     PORT,
     useHttps,
 } from './config/env.ts';
 import { createSocketServer } from './infra/socket.server.ts';
 import { createRoomRouter } from './domains/room/room.routes.ts';
-import { createRoomRouter as createRoomRouterV2 } from './domains/room-v2/room.routes.ts';
 import { registerRoomSocket } from './domains/room/room.socket.ts';
-import { registerRoomSocket as registerRoomSocketV2 } from './domains/room-v2/room.socket.ts';
 import { initMediasoup } from './infra/mediasoup.server.ts';
 import { createRoomService } from './domains/room/room.service.ts';
-import { createRoomService as createRoomServiceV2 } from './domains/room-v2/room.service.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
 import { mediaCodecs } from './config/mediasoup.ts';
 
@@ -39,7 +33,6 @@ const ssl = useHttps
 // init servers
 const app = express();
 const httpServer = createHttpServer(app, ssl);
-const peerServer = createPeerServer(PEER_PORT, ssl);
 const io = createSocketServer(httpServer);
 
 // mediasoup
@@ -58,7 +51,6 @@ try {
 
 // set up views
 app.set('view engine', 'ejs');
-app.use(express.static(__dirname + '/views'));
 app.set('views', __dirname + '/views');
 
 /** room setup
@@ -66,36 +58,19 @@ app.set('views', __dirname + '/views');
  * - router handlers
  * - socket handlers
  */
-// room v1 - uses the Peerjs - p2p webrtc
-const roomService = createRoomService();
-const roomRouter = createRoomRouter({
-    roomService,
-    peerPort: PEER_PORT,
-    iceServers: iceServersList,
-});
-app.use(roomRouter);
-registerRoomSocket(io, { log: Log });
-
-// room v2 - WIP - will use mediasoup
-const roomServiceV2 = createRoomServiceV2({
+const roomService = createRoomService({
     worker,
     webRtcServer,
     mediaCodecs,
 });
-const roomRouterV2 = createRoomRouterV2({
-    roomService: roomServiceV2,
-});
-app.use(roomRouterV2);
-registerRoomSocketV2(io.of('/v2'), { log: Log, roomService: roomServiceV2 });
+app.use(createRoomRouter({ roomService }));
+registerRoomSocket(io, { log: Log, roomService });
+
+// static files (bundle, css) after the routes, so /room isn't treated as the views/room folder
+app.use(express.static(__dirname + '/views'));
 
 // 404 route
 app.use((_, res) => res.status(404).send('404 Not Found'));
-
-peerServer.listen(() =>
-    Log.info(
-        `Peer server live at ${useHttps ? 'https' : 'http'}://${HOST}:9000`
-    )
-);
 
 httpServer.listen(PORT, () =>
     Log.info(`Listening at ${useHttps ? 'https' : 'http'}://${HOST}:${PORT}`)

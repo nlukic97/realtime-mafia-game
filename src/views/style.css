@@ -81,11 +81,11 @@ video {
     transform: scale(0.95);
 }
 
-#destroyPeer {
+#exit-btn {
     background-color: rgb(177, 14, 14);
 }
 
-#destroyPeer:hover {
+#exit-btn:hover {
     background-color: rgb(197, 22, 22);
 }
 

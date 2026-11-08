@@ -6,24 +6,18 @@
         <title>Zoom clone</title>
         <link rel="stylesheet" href="/style.css?v=25556" />
 
-        <script src="/socket.io/socket.io.js"></script>
-
-        <!-- @todo - see to import peerjs, and fontawesome fron nodemodules, not cdn -->
-        <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
         <script
             src="https://kit.fontawesome.com/279db593be.js"
             crossorigin="anonymous"
         ></script>
         <script>
             const ROOM_ID = '<%= roomId %>';
-            const PEER_PORT = '<%= peerPort %>';
-            const iceServers = JSON.parse('<%- iceServers %>');
         </script>
     </head>
     <body>
         <div id="main">
             <a
-                href="https://github.com/nlukic97/peerJs-videoChat"
+                href="https://github.com/nlukic97/WebRTC-video-chat"
                 target="_blank"
                 rel="noopener noreferrer"
             >
@@ -36,17 +30,14 @@
                 </div>
             </div>
             <div id="buttons" class="hidden">
-                <div id="toggleAudio"><i class="fas fa-microphone"></i></div>
+                <!-- <div id="toggleAudio"><i class="fas fa-microphone"></i></div>
                 <div id="videoOptions">
                     <div id="toggleVideo"><i class="fas fa-video"></i></div>
-                    <div id="shareScreen">
-                        <i class="far fa-newspaper red"></i>
-                    </div>
-                </div>
-                <div id="destroyPeer">Exit call</div>
+                </div> -->
+                <div id="exit-btn">Exit call</div>
             </div>
         </div>
-        <script type="module" src="/script.js"></script>
+        <script type="module" src="/sfu-script.js"></script>
         <!-- So we defined the static files of the server so we can use it here-->
     </body>
 </html>

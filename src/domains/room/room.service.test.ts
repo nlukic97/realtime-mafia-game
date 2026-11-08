@@ -1,4 +1,4 @@
-// src/domains/room-v2/room.service.test.ts
+// src/domains/room/room.service.test.ts
 import { beforeEach, describe, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoomService, type IRoomService } from './room.service.ts';

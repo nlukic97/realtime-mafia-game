@@ -1,5 +1,5 @@
 /**
- * Entry point for /room-v2 (bundled by esbuild into src/views/sfu-script.js).
+ * Entry point for /room/:id (bundled by esbuild into src/views/sfu-script.js).
  * Wires the page's buttons to a MediaSession; the call itself lives in media-session.ts.
  */
 
@@ -24,7 +24,7 @@ if (!roomId) {
 const joinArea = getElement('#join-btn');
 const joinButton = getElement('#join-btn button');
 const callButtons = getElement('#buttons');
-const exitButton = getElement('#destroyPeer');
+const exitButton = getElement('#exit-btn');
 
 const grid = createVideoGrid(getElement('#video-grid'), getElement('#canvas'));
 window.addEventListener('resize', grid.layoutVideos);
@@ -56,7 +56,7 @@ const joinCall = async () => {
     }
     showCallControls(true);
 
-    const socket: RoomClientSocket = io('/v2');
+    const socket: RoomClientSocket = io();
 
     // lost the server (restart, network): the server already forgot us, so end the call
     socket.on('disconnect', (reason) => {

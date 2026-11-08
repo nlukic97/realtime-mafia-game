@@ -3,7 +3,7 @@
 
 import { Device } from 'mediasoup-client';
 import type { Consumer, Producer, Transport } from 'mediasoup-client/types';
-import type { ProducerInfo } from '../domains/room-v2/room.events.ts';
+import type { ProducerInfo } from '../domains/room/room.events.ts';
 import { request, type RoomClientSocket } from './signaling.ts';
 import type { VideoGrid } from './video-grid.ts';
 

@@ -3,7 +3,7 @@ import type {
     AckResponse,
     ClientToServerEvents,
     ServerToClientEvents,
-} from '../domains/room-v2/room.events.ts';
+} from '../domains/room/room.events.ts';
 
 export type RoomClientSocket = Socket<
     ServerToClientEvents,
