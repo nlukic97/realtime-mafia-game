@@ -90,24 +90,28 @@ export const checkWinner = (players: RulesPlayer[]): Winner | null => {
 
 /**
  * Whether `viewer` may know `player`'s role: their own; mafia know mafia;
- * the dead know everything; and everyone learns all roles when the game ends.
+ * the dead only learn roles by watching the night: during each turn they see
+ * the role of whoever is deciding. Everyone learns all roles when the game ends.
  */
 export const canSeeRole = (
     viewer: RulesPlayer | undefined,
     player: RulesPlayer,
-    gameEnded: boolean
+    phase: Phase,
+    turn: NightTurn | null
 ): boolean => {
-    if (gameEnded) {
+    if (phase === 'ended') {
         return true;
     }
     if (!viewer) {
         return false;
     }
-    return (
-        viewer.id === player.id ||
-        !viewer.alive ||
-        (viewer.role === 'mafia' && player.role === 'mafia')
-    );
+    if (viewer.id === player.id) {
+        return true;
+    }
+    if (!viewer.alive) {
+        return phase === 'night' && player.role === turn;
+    }
+    return viewer.role === 'mafia' && player.role === 'mafia';
 };
 
 /**

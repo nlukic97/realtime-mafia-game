@@ -134,19 +134,48 @@ describe('canSeeRole', () => {
     const mafia1 = p('m1', 'mafia');
     const mafia2 = p('m2', 'mafia');
     const doctor = p('d', 'doctor');
+    const detective = p('t', 'detective');
     const deadCitizen = p('c', 'citizen', false);
 
     test('you see your own role, and mafia see mafia', () => {
-        assert.equal(canSeeRole(doctor, doctor, false), true);
-        assert.equal(canSeeRole(mafia1, mafia2, false), true);
-        assert.equal(canSeeRole(mafia1, doctor, false), false);
-        assert.equal(canSeeRole(doctor, mafia1, false), false);
+        assert.equal(canSeeRole(doctor, doctor, 'day', null), true);
+        assert.equal(canSeeRole(mafia1, mafia2, 'night', 'doctor'), true);
+        assert.equal(canSeeRole(mafia1, doctor, 'night', 'doctor'), false);
+        assert.equal(canSeeRole(doctor, mafia1, 'day', null), false);
     });
 
-    test('the dead see everyone, and everyone sees all when the game ends', () => {
-        assert.equal(canSeeRole(deadCitizen, mafia1, false), true);
-        assert.equal(canSeeRole(undefined, mafia1, true), true);
-        assert.equal(canSeeRole(undefined, mafia1, false), false);
+    test('the dead see no roles by day (except their own)', () => {
+        for (const phase of [
+            'dusk',
+            'dawn',
+            'morning',
+            'day',
+            'verdict',
+        ] as const) {
+            assert.equal(canSeeRole(deadCitizen, mafia1, phase, null), false);
+            assert.equal(canSeeRole(deadCitizen, doctor, phase, null), false);
+            assert.equal(
+                canSeeRole(deadCitizen, deadCitizen, phase, null),
+                true
+            );
+        }
+    });
+
+    test('at night the dead see the role of whoever is deciding, turn by turn', () => {
+        assert.equal(canSeeRole(deadCitizen, mafia1, 'night', 'mafia'), true);
+        assert.equal(canSeeRole(deadCitizen, doctor, 'night', 'mafia'), false);
+        assert.equal(canSeeRole(deadCitizen, doctor, 'night', 'doctor'), true);
+        assert.equal(canSeeRole(deadCitizen, mafia1, 'night', 'doctor'), false);
+        assert.equal(
+            canSeeRole(deadCitizen, detective, 'night', 'detective'),
+            true
+        );
+    });
+
+    test('everyone sees all roles when the game ends', () => {
+        assert.equal(canSeeRole(undefined, mafia1, 'ended', null), true);
+        assert.equal(canSeeRole(doctor, mafia1, 'ended', null), true);
+        assert.equal(canSeeRole(undefined, mafia1, 'night', 'mafia'), false);
     });
 });
 

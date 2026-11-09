@@ -423,7 +423,7 @@ describe('GameService tests', () => {
 
     // ---- who sees what
 
-    test('a living citizen sees no roles or night actions; mafia see mafia; the dead see all', async () => {
+    test('a living citizen sees no roles or night actions; mafia see mafia; the dead only watch the night', async () => {
         const { mafia, citizens } = await startWith(7);
         gameService.proposeKill(ROOM, mafia[0]!, citizens[0]!);
 
@@ -446,12 +446,41 @@ describe('GameService tests', () => {
         assert.equal(m.night.proposal?.targetUserId, citizens[0]);
         assert.equal(m.night.healedUserId, undefined);
 
-        // a player who leaves is dead and sees everything
+        // a player who leaves is dead: at night they watch whoever is deciding
+        // (the mafia's roles light up now) and see the night's actions
         await leave(citizens[2]!);
-        const dead = await state(citizens[2]!);
-        assert.ok(dead.players.every((p) => p.role !== null));
+        let dead = await state(citizens[2]!);
+        assert.deepEqual(
+            dead.players
+                .filter((p) => p.role && p.userId !== citizens[2])
+                .map((p) => p.userId)
+                .sort(),
+            [...mafia].sort()
+        );
         assert.equal(dead.night.proposal?.targetUserId, citizens[0]);
         assert.equal(dead.night.healedUserId, null);
+
+        // the doctor's turn: now the doctor lights up instead of the mafia
+        gameService.respondKill(ROOM, mafia[1]!, true);
+        dead = await state(citizens[2]!);
+        assert.deepEqual(
+            dead.players
+                .filter((p) => p.role && p.userId !== citizens[2])
+                .map((p) => p.role),
+            ['doctor']
+        );
+
+        // by day the dead know no more than anyone: no roles, no night actions
+        clock.runNext(); // doctor's turn runs out
+        clock.runNext(); // detective's turn runs out
+        clock.runNext(); // dawn → morning
+        dead = await state(citizens[2]!);
+        assert.equal(dead.phase, 'morning');
+        assert.deepEqual(
+            dead.players.filter((p) => p.role).map((p) => p.userId),
+            [citizens[2]]
+        );
+        assert.deepEqual(dead.night, {});
     });
 
     // ---- who receives whose media

@@ -48,6 +48,13 @@ const TURN_TEXT: Record<NightTurn, string> = {
     detective: 'Detective is checking…',
 };
 
+// full screen, for living players while someone else decides
+const NIGHT_SCREEN_TEXT: Record<NightTurn, string> = {
+    mafia: 'The mafia is choosing who to kill...',
+    doctor: 'The doctor is choosing who to heal...',
+    detective: 'The detective is choosing who to check...',
+};
+
 const formatTime = (ms: number) => {
     const seconds = Math.max(0, Math.ceil(ms / 1000));
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -384,6 +391,7 @@ export const createGamePanel = ({
             | 'death'
             | 'attempt'
             | 'verdict'
+            | 'night'
             | 'check-mafia'
             | 'check-clear'
             | 'mafia'
@@ -406,6 +414,11 @@ export const createGamePanel = ({
             return checked.isMafia
                 ? { text: `${name} is MAFIA`, tone: 'check-mafia' }
                 : { text: `${name} is not mafia`, tone: 'check-clear' };
+        }
+        // living players who aren't deciding: whose turn it is (the deciders
+        // need to see the tiles, and the dead are watching)
+        if (s.phase === 'night' && s.turn && me?.alive && s.myRole !== s.turn) {
+            return { text: NIGHT_SCREEN_TEXT[s.turn], tone: 'night' };
         }
         if (s.phase === 'verdict' && s.lastVerdict) {
             return { text: verdictText(s.lastVerdict), tone: 'verdict' };

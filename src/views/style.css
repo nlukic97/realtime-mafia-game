@@ -571,6 +571,10 @@ video {
 .screen-message[data-tone='verdict'] {
     color: #ffb74d;
 }
+.screen-message[data-tone='night'] {
+    color: #9fa8da;
+    font-style: italic;
+}
 /* the detective's result */
 .screen-message[data-tone='check-mafia'] {
     color: #ef5350;

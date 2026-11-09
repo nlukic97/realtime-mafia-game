@@ -701,9 +701,12 @@ export const createGameService = ({
 
         // who may see which of tonight's actions
         const night = game.night;
-        const seesMafia = ended || dead || me?.role === 'mafia';
-        const seesHeal = ended || dead || me?.role === 'doctor';
-        const seesCheck = ended || dead || me?.role === 'detective';
+        // the dead watch the night as it happens, but by day they know no more
+        // than anyone else (no target, heal or check result to give roles away)
+        const deadAtNight = dead && game.phase === 'night';
+        const seesMafia = ended || deadAtNight || me?.role === 'mafia';
+        const seesHeal = ended || deadAtNight || me?.role === 'doctor';
+        const seesCheck = ended || deadAtNight || me?.role === 'detective';
 
         // at night, only whoever is deciding (and the dead) get the countdown:
         // a dead role's turn runs for a random, shorter time, so a visible timer
@@ -745,7 +748,12 @@ export const createGameService = ({
                 userId: p.userId,
                 nickname: p.nickname,
                 alive: p.alive,
-                role: canSeeRole(meRules, toRulesPlayer(p), ended)
+                role: canSeeRole(
+                    meRules,
+                    toRulesPlayer(p),
+                    game.phase,
+                    night?.turn ?? null
+                )
                     ? p.role
                     : null,
                 receiving: canReceiveRule(
