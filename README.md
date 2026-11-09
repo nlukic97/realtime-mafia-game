@@ -100,12 +100,83 @@ Open `http://localhost:3000`, create a room (or pick one from the list), click *
 
 Other scripts: `npm test`, `npm run typecheck`, `npm run eslint .`, `npm run prettier`.
 
-## Deployment notes
+## Deploying to a VPS
 
-- Open **UDP and TCP port 3001** (mediasoup media) as well as the HTTP(S) port.
-- Set `MEDIASOUP_ANNOUNCED_ADDRESS` to the server's public IP.
-- Use a real certificate (e.g. Let's Encrypt) in production.
-- Users on very strict networks may need a TURN server; none is configured yet.
+The app needs a server with a **public IP** and its own UDP/TCP port for media, so a small Linux VPS works (e.g. Hetzner CX22 or a DigitalOcean droplet, Ubuntu). Hosting platforms like Heroku/Render don't. Files for the server are in [`deploy/`](deploy).
+
+### 1. Server and domain
+
+- Create the VPS (Ubuntu) and note its public IPv4.
+- Point a domain (or subdomain) at it with a DNS **A record**.
+- Create a user for the app, e.g. `sudo adduser mafia`.
+
+### 2. Firewall
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 80,443/tcp       # Caddy (HTTP → HTTPS, and HTTPS)
+sudo ufw allow 3001/udp         # mediasoup media
+sudo ufw allow 3001/tcp         # mediasoup media, for networks that block UDP
+sudo ufw enable
+```
+
+Port 3000 (the app itself) stays closed: only Caddy talks to it.
+
+### 3. Node.js and the app
+
+```bash
+# Node 24 (system-wide, so systemd finds /usr/bin/node)
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs python3 make g++   # build tools, in case mediasoup compiles its worker
+
+# as the app user
+git clone https://github.com/nlukic97/WebRTC-video-chat.git
+cd WebRTC-video-chat
+npm ci
+npm run build        # bundles the browser code (once, minified)
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```
+HOST="yourdomain.com"
+PORT=3000
+USE_HTTPS=false                              # Caddy handles HTTPS
+ENV="production"
+MEDIASOUP_ANNOUNCED_ADDRESS="203.0.113.10"   # the server's public IP
+```
+
+### 4. HTTPS with Caddy
+
+Browsers only allow the camera on HTTPS pages. [Install Caddy](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), then:
+
+```bash
+sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # set your domain in it first
+sudo systemctl reload caddy
+```
+
+Caddy gets and renews the certificate itself.
+
+### 5. Keep it running with systemd
+
+```bash
+sudo cp deploy/mafia.service /etc/systemd/system/   # check User and WorkingDirectory first
+sudo systemctl daemon-reload
+sudo systemctl enable --now mafia
+journalctl -u mafia -f                              # follow the logs
+```
+
+### Updating
+
+```bash
+git pull && npm ci && npm run build && sudo systemctl restart mafia
+```
+
+### Good to know
+
+- **Restarting ends running games**: rooms and games live in the server's memory.
+- **TURN**: users on very strict networks (only port 443 allowed) may not connect. They'd need a TURN server (e.g. coturn over TLS on 443); none is set up yet.
 
 ## License
 

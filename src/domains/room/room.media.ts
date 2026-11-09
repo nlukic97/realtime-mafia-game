@@ -111,7 +111,13 @@ export const createRoomMediaService = ({
             return null;
         }
 
-        const options = { webRtcServer, enableUdp: true, enableTcp: false };
+        // UDP is faster; TCP (same port 3001) for networks that block UDP
+        const options = {
+            webRtcServer,
+            enableUdp: true,
+            enableTcp: true,
+            preferUdp: true,
+        };
         const sendTransport = await router.createWebRtcTransport(options);
         const receiveTransport = await router.createWebRtcTransport(options);
 

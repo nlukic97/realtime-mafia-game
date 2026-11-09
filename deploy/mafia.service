@@ -1,0 +1,24 @@
+# systemd: keeps the app running, starts it on boot, restarts it if it crashes.
+# Adjust User and WorkingDirectory to where you cloned the repo.
+#
+# Install:  sudo cp deploy/mafia.service /etc/systemd/system/
+#           sudo systemctl daemon-reload
+#           sudo systemctl enable --now mafia
+# Logs:     journalctl -u mafia -f      (and logs/node.log in the project)
+
+[Unit]
+Description=Mafia video chat (Node.js + mediasoup)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mafia
+# the app reads .env and writes logs/ relative to this folder
+WorkingDirectory=/home/mafia/WebRTC-video-chat
+ExecStart=/usr/bin/node src/server.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

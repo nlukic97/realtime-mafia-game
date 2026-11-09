@@ -13,6 +13,13 @@ export const initMediasoup = async (
     // creating worker
     const worker = await mediasoup.createWorker();
 
+    // without its worker the server can't carry any media: exit, so the process
+    // manager (systemd in production) restarts the whole app
+    worker.on('died', (error) => {
+        log.error(`Mediasoup worker died: ${error.message}`);
+        process.exit(1);
+    });
+
     // create webrtc server
     const webRtcServer = await worker.createWebRtcServer({
         listenInfos: [
