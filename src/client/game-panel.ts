@@ -8,8 +8,13 @@ import type {
     NightTurn,
     Role,
 } from '../domains/game/game.events.ts';
-import { shouldPlayKill } from './game-effects.ts';
-import { animateGunshot, playGunshotSound } from './gunshot.ts';
+import { shouldPlayKill, shouldPlayVoteOut, tileLook } from './game-effects.ts';
+import {
+    animateGunshot,
+    animateVotedOutStamp,
+    playGunshotSound,
+    playThudSound,
+} from './effects.ts';
 import { LOCAL_VIDEO_ID } from './media-session.ts';
 import { request, type RoomClientSocket } from './signaling.ts';
 import type { TileAction, TileDecoration, VideoGrid } from './video-grid.ts';
@@ -77,7 +82,8 @@ export const createGamePanel = ({
     // the last round it played for, and how to remove the bullet holes again
     const dying = new Set<string>();
     let lastShotRound = 0;
-    let removeHoles: (() => void)[] = [];
+    let lastStampRound = 0;
+    let removeHoles: (() => void)[] = []; // bullet holes and stamps
 
     // our own tile has the id 'local'; everyone else's is their user id
     const tileId = (userId: string) =>
@@ -337,12 +343,7 @@ export const createGamePanel = ({
             );
             decorations.set(id, {
                 role: player.role ?? undefined,
-                dead: !player.alive && !dying.has(player.userId),
-                // the server isn't sending us this living player's media (night)
-                asleep:
-                    player.alive &&
-                    !player.receiving &&
-                    player.userId !== socket.id,
+                ...tileLook(s, player, socket.id, dying),
                 voters: showVotes
                     ? s.votes
                           .filter((v) => v.targetUserId === player.userId)
@@ -371,13 +372,53 @@ export const createGamePanel = ({
             const reducedMotion = window.matchMedia(
                 '(prefers-reduced-motion: reduce)'
             ).matches;
-            removeHoles.push(await animateGunshot(tile, { reducedMotion }));
+            const removeHole = await animateGunshot(tile, { reducedMotion });
+            removeHoles.push(removeHole);
+            setTimeout(removeHole, 1000); // the hole fades out as the tile goes black
         }
 
         dying.delete(userId);
         if (state) {
-            renderTiles(state); // now drawn as dead: the tile fades to grey
+            renderTiles(state); // now drawn as dead: the tile fades to black
             renderScreenMessage(state); // and only now: "Neo was killed"
+        }
+    };
+
+    // the voted-out player: a "VOTED OUT" stamp with a thud, then black
+    const playVoteOut = async (userId: string) => {
+        dying.add(userId);
+        setTimeout(playThudSound, 150); // as the stamp lands
+
+        const tile = grid.getTile(tileId(userId));
+        if (tile) {
+            const reducedMotion = window.matchMedia(
+                '(prefers-reduced-motion: reduce)'
+            ).matches;
+            const removeStamp = await animateVotedOutStamp(tile, {
+                reducedMotion,
+            });
+            removeHoles.push(removeStamp);
+            setTimeout(removeStamp, 600);
+        }
+
+        dying.delete(userId);
+        if (state) {
+            renderTiles(state); // the tile fades to black
+            renderScreenMessage(state); // and only now: "Neo was voted out"
+        }
+    };
+
+    // the dead, at night: a reminder of who can see and hear them
+    let deadBanner: HTMLElement | null = null;
+    const showDeadBanner = (show: boolean) => {
+        if (show && !deadBanner) {
+            deadBanner = document.createElement('div');
+            deadBanner.className = 'dead-banner';
+            deadBanner.textContent = 'Only the dead can see and hear you';
+            document.body.append(deadBanner);
+        } else if (!show && deadBanner) {
+            deadBanner.remove();
+            deadBanner = null;
         }
     };
 
@@ -421,7 +462,17 @@ export const createGamePanel = ({
             return { text: NIGHT_SCREEN_TEXT[s.turn], tone: 'night' };
         }
         if (s.phase === 'verdict' && s.lastVerdict) {
-            return { text: verdictText(s.lastVerdict), tone: 'verdict' };
+            const { outUserId } = s.lastVerdict;
+            if (outUserId && dying.has(outUserId)) {
+                return null; // the stamp first, then the message
+            }
+            return {
+                text:
+                    outUserId === socket.id
+                        ? 'You were voted out'
+                        : verdictText(s.lastVerdict),
+                tone: 'verdict',
+            };
         }
         if (s.phase === 'dusk') {
             return { text: 'The city goes to sleep...', tone: 'dusk' };
@@ -492,8 +543,9 @@ export const createGamePanel = ({
 
     const render = (newState: GameState) => {
         const killed = shouldPlayKill(state, newState, lastShotRound);
-        if (newState.phase !== 'morning') {
-            removeHoles.forEach((remove) => remove()); // the morning is over
+        const votedOut = shouldPlayVoteOut(state, newState, lastStampRound);
+        if (newState.phase !== state?.phase) {
+            removeHoles.forEach((remove) => remove()); // a new phase: effects are over
             removeHoles = [];
         }
 
@@ -503,7 +555,14 @@ export const createGamePanel = ({
             dying.add(killed); // before the tiles are drawn below
             void playKill(killed);
         }
+        if (votedOut) {
+            lastStampRound = newState.round;
+            dying.add(votedOut);
+            void playVoteOut(votedOut);
+        }
         renderScreenMessage(newState);
+        const meNow = newState.players.find((p) => p.userId === socket.id);
+        showDeadBanner(newState.phase === 'night' && !!meNow && !meNow.alive);
         clockOffset = state.serverTime - Date.now();
         const isHost = state.hostUserId === socket.id;
         const me = state.players.find((p) => p.userId === socket.id);
@@ -578,6 +637,7 @@ export const createGamePanel = ({
 
     const stop = () => {
         showScreenMessage(null);
+        showDeadBanner(false);
         removeHoles.forEach((remove) => remove());
         removeHoles = [];
         dying.clear();

@@ -12,8 +12,9 @@ export type TileAction = {
 // how a tile looks during a game
 export type TileDecoration = {
     role?: Role; // border color + role name in the label
-    dead?: boolean;
-    asleep?: boolean; // alive, but you aren't receiving them (night): frozen + "Sleeping"
+    dead?: boolean; // greyscale (e.g. the dead seeing each other at night)
+    blackout?: boolean; // the video fades to black (e.g. a dead player, to the living)
+    centerLabel?: string; // big, across the middle of the tile: "Dead", "Sleeping"
     voters?: string[]; // nicknames of who voted for this player (public)
     note?: string; // a small extra line, e.g. "proposed" or "checked: mafia"
     actions?: TileAction[];
@@ -50,6 +51,7 @@ type Tile = {
     tile: HTMLDivElement;
     video: HTMLVideoElement;
     label: HTMLSpanElement;
+    center: HTMLDivElement; // the big centre label
     extras: HTMLDivElement; // voters, note and action buttons
     name: string; // the nickname part of the label
     placeholder: boolean; // no stream, just a stand-in
@@ -85,7 +87,8 @@ export const createVideoGrid = (
         const {
             role,
             dead = false,
-            asleep = false,
+            blackout = false,
+            centerLabel,
             voters = [],
             note,
             actions = [],
@@ -97,19 +100,34 @@ export const createVideoGrid = (
             delete entry.tile.dataset.role;
         }
         entry.tile.classList.toggle('dead', dead);
-        entry.tile.classList.toggle('asleep', asleep);
+        entry.tile.classList.toggle('blackout', blackout);
+
+        // a centre label replaces the small one: the name, and "Dead"/"Sleeping"
+        if (centerLabel) {
+            const name = document.createElement('span');
+            name.className = 'tile-center-name';
+            name.textContent = entry.name;
+            const state = document.createElement('span');
+            state.className = 'tile-center-state';
+            state.textContent = centerLabel;
+            entry.center.replaceChildren(name, state);
+        } else {
+            entry.center.replaceChildren();
+        }
+        entry.center.classList.toggle('hidden', !centerLabel);
 
         const parts = [entry.name];
         if (role) {
             parts.push(ROLE_NAMES[role]);
         }
-        if (dead) {
+        if (dead && !centerLabel) {
             parts.push('Dead');
-        } else if (asleep) {
-            parts.push('Sleeping');
         }
         entry.label.textContent = parts.filter(Boolean).join(' · ');
-        entry.label.classList.toggle('hidden', !entry.label.textContent);
+        entry.label.classList.toggle(
+            'hidden',
+            !entry.label.textContent || !!centerLabel
+        );
 
         const children: HTMLElement[] = [];
         if (voters.length > 0) {
@@ -155,15 +173,19 @@ export const createVideoGrid = (
         const extras = document.createElement('div');
         extras.className = 'tile-extras';
 
+        const center = document.createElement('div');
+        center.className = 'tile-center hidden';
+
         const tile = document.createElement('div');
         tile.className = 'video-tile';
         tile.classList.toggle('placeholder', placeholder);
-        tile.append(video, labelElement, extras);
+        tile.append(video, labelElement, center, extras);
 
         const entry = {
             tile,
             video,
             label: labelElement,
+            center,
             extras,
             name: label,
             placeholder,

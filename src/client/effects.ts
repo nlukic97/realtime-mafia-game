@@ -1,5 +1,5 @@
-// The gunshot effect: a synthesized sound, a flash + shake, and a bullet hole
-// with cracks drawn on a canvas over a video tile. No game logic in here.
+// Game effects on video tiles, with sounds made from scratch (no audio files):
+// the gunshot (night kill) and the "VOTED OUT" stamp (day vote). No game logic in here.
 
 let audioContext: AudioContext | undefined;
 
@@ -74,6 +74,7 @@ export const playGunshotSound = () => {
 };
 
 const CRACK_MS = 300; // how long the cracks take to spread
+const FADE_MS = 800; // fading an effect out (matches the CSS)
 const HIT_MS = 400; // the flash + shake
 
 type Crack = { angle: number; length: number; bends: number[] };
@@ -99,7 +100,11 @@ export const animateGunshot = (
         tile.querySelector('video')?.after(canvas);
 
         const ctx = canvas.getContext('2d');
-        const remove = () => canvas.remove();
+        // fades the hole out, then removes it
+        const remove = () => {
+            canvas.classList.add('fade-out');
+            setTimeout(() => canvas.remove(), FADE_MS);
+        };
         if (!ctx) {
             resolve(remove);
             return;
@@ -196,4 +201,78 @@ export const showKilledOverlay = (): Promise<void> =>
             overlay.remove();
             resolve();
         }, 2800);
+    });
+
+/**
+ * A heavy thud (no audio file): a short, low falling tone plus a muffled knock.
+ */
+export const playThudSound = () => {
+    const ctx = getAudioContext();
+    if (!ctx) {
+        return;
+    }
+    const now = ctx.currentTime;
+
+    const master = ctx.createGain();
+    master.gain.value = 0.8;
+    master.connect(ctx.destination);
+
+    // the body: a low tone that drops and dies quickly
+    const body = ctx.createOscillator();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(110, now);
+    body.frequency.exponentialRampToValueAtTime(45, now + 0.18);
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(1, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    body.connect(bodyGain).connect(master);
+    body.start(now);
+    body.stop(now + 0.32);
+
+    // the knock: a very short burst of noise, filtered dull
+    const length = Math.floor(ctx.sampleRate * 0.08);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2;
+    }
+    const knock = ctx.createBufferSource();
+    knock.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 400;
+    knock.connect(filter).connect(master);
+    knock.start(now);
+};
+
+const STAMP_MS = 1200; // the stamp slams down, then stays a moment
+
+/**
+ * A red "VOTED OUT" stamp that slams onto `tile` (with a small shake).
+ * Resolves after it has landed and stayed a moment, with a function that
+ * fades it away again.
+ */
+export const animateVotedOutStamp = (
+    tile: HTMLElement,
+    { reducedMotion = false }: { reducedMotion?: boolean } = {}
+): Promise<() => void> =>
+    new Promise((resolve) => {
+        const stamp = document.createElement('div');
+        stamp.className = 'voted-out-stamp';
+        stamp.textContent = 'VOTED OUT';
+        tile.append(stamp);
+
+        if (!reducedMotion) {
+            // the shake lands together with the stamp
+            setTimeout(() => {
+                tile.classList.add('stamp-hit');
+                setTimeout(() => tile.classList.remove('stamp-hit'), 300);
+            }, 180);
+        }
+
+        const remove = () => {
+            stamp.classList.add('fade-out');
+            setTimeout(() => stamp.remove(), FADE_MS);
+        };
+        setTimeout(() => resolve(remove), STAMP_MS);
     });

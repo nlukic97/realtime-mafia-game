@@ -10,7 +10,7 @@ import {
     playGunshotSound,
     showKilledOverlay,
     unlockAudio,
-} from './gunshot.ts';
+} from './effects.ts';
 import {
     createMediaSession,
     LOCAL_VIDEO_ID,
@@ -170,11 +170,11 @@ const playDemoIfAsked = () => {
         playGunshotSound();
         if (tile) {
             const removeHole = await animateGunshot(tile);
-            tile.classList.add('dead');
+            tile.classList.add('blackout');
             await showKilledOverlay();
             setTimeout(() => {
                 removeHole();
-                tile.classList.remove('dead');
+                tile.classList.remove('blackout');
             }, 2000);
         }
     }, 1500);

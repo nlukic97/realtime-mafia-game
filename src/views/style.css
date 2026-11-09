@@ -438,7 +438,7 @@ video {
 
 /* game: dead players are dimmed */
 .video-tile.dead video {
-    filter: grayscale(1) brightness(0.5);
+    filter: grayscale(1) brightness(0.85); /* the dead, as seen by the dead at night */
 }
 
 /* game: the gunshot (morning kill) */
@@ -452,6 +452,11 @@ video {
     width: 100%;
     height: 100%;
     pointer-events: none;
+    transition: opacity 0.8s ease;
+}
+
+.gunshot-canvas.fade-out {
+    opacity: 0;
 }
 
 .video-tile.gunshot-hit {
@@ -622,5 +627,124 @@ video {
     100% {
         opacity: 0;
         visibility: hidden;
+    }
+}
+
+/* game: tiles you get nothing from (fade to black), e.g. dead players for the living */
+.video-tile.blackout video {
+    filter: brightness(0);
+}
+
+/* game: the big label across a black or frozen tile ("Dead", "Sleeping") */
+.tile-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    pointer-events: none;
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    text-align: center;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+.tile-center-name {
+    font-size: 18px;
+}
+
+.tile-center-state {
+    font-size: 30px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.video-tile.dead .tile-center-state {
+    color: #ef5350;
+}
+
+/* game: the "VOTED OUT" stamp */
+.voted-out-stamp {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    padding: 6px 18px;
+    border: 5px solid #d32f2f;
+    border-radius: 8px;
+    color: #d32f2f;
+    background-color: rgba(255, 255, 255, 0.12);
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 34px;
+    font-weight: bold;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, -50%) rotate(-12deg);
+    animation: stamp-slam 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+    transition: opacity 0.8s ease;
+}
+
+.voted-out-stamp.fade-out {
+    opacity: 0;
+}
+
+@keyframes stamp-slam {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -50%) rotate(-12deg) scale(2.6);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%) rotate(-12deg) scale(1);
+    }
+}
+
+.video-tile.stamp-hit {
+    animation: stamp-shake 0.3s ease-out;
+}
+
+@keyframes stamp-shake {
+    0% {
+        transform: translate(0, 0);
+    }
+    30% {
+        transform: translate(0, 5px);
+    }
+    60% {
+        transform: translate(0, -2px);
+    }
+    100% {
+        transform: translate(0, 0);
+    }
+}
+
+/* game: the dead, at night */
+.dead-banner {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    z-index: 80;
+    transform: translateX(-50%);
+    padding: 6px 16px;
+    border-radius: 999px;
+    background-color: rgba(30, 30, 30, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: rgba(255, 255, 255, 0.85);
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 15px;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .voted-out-stamp {
+        animation: none;
+    }
+    .video-tile.stamp-hit {
+        animation: none;
     }
 }
