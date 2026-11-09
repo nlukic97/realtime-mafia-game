@@ -30,14 +30,17 @@ a:hover {
 
 #canvas {
     display: flex;
-    height: 100%;
+    flex: 1 1 auto; /* the space between the top and the bottom bars */
+    min-height: 0;
     flex-direction: column;
     justify-content: center;
 }
+/* tiles in rows of pairs; the columns are set by video-grid.ts */
 #video-grid {
-    display: flex;
+    display: grid;
     justify-content: center;
-    flex-wrap: wrap;
+    gap: 8px;
+    padding: 16px;
 }
 
 video {
@@ -401,7 +404,6 @@ video {
 
 /* players without video (yet): a dark stand-in tile */
 .video-tile.placeholder video {
-    width: 300px;
     background-color: rgb(20, 20, 20);
 }
 

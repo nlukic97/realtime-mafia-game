@@ -57,6 +57,16 @@ type Tile = {
     placeholder: boolean; // no stream, just a stand-in
 };
 
+// rows of pairs: 1-2 tiles in one row; from 3, two rows with the top row one
+// longer when the count is odd (3 = 2+1, 5 = 3+2, 7 = 4+3)
+export const gridShape = (count: number) =>
+    count <= 2
+        ? { columns: count, rows: count === 0 ? 0 : 1 }
+        : { columns: Math.ceil(count / 2), rows: 2 };
+
+const GAP = 8; // between tiles (matches the CSS)
+const PADDING = 16; // around the grid
+
 export const createVideoGrid = (
     container: HTMLElement,
     canvas: HTMLElement
@@ -73,14 +83,44 @@ export const createVideoGrid = (
     };
 
     // fewer, bigger tiles for small calls; smaller tiles as the call grows
+    /**
+     * Tiles in rows of pairs: 1-2 tiles in one row; from 3, two rows with the
+     * top row one longer when the count is odd (3 = 2+1, 5 = 3+2, 7 = 4+3).
+     * Rows start from the left. Every tile is the same size (16:9), as big as
+     * fits the video area without scrolling.
+     */
     const layoutVideos = () => {
-        const height = canvas.clientHeight;
-        const rows = tiles.size <= 2 ? 2 : tiles.size <= 6 ? 3 : 4;
+        const count = tiles.size;
+        if (count === 0) {
+            return;
+        }
+        const { columns, rows } = gridShape(count);
 
+        const width = canvas.clientWidth - 2 * PADDING;
+        const height = canvas.clientHeight - 2 * PADDING;
+        const tileWidth = Math.max(
+            80,
+            Math.floor(
+                Math.min(
+                    (width - GAP * (columns - 1)) / columns,
+                    ((height - GAP * (rows - 1)) / rows) * (16 / 9)
+                )
+            )
+        );
+        const tileHeight = Math.floor((tileWidth * 9) / 16);
+
+        // the grid fills row by row, so the top row is full and the bottom row
+        // starts from the left
+        container.style.gridTemplateColumns = `repeat(${columns}, ${tileWidth}px)`;
         for (const { video } of tiles.values()) {
-            video.style.height = height / rows + 'px';
+            video.style.width = `${tileWidth}px`;
+            video.style.height = `${tileHeight}px`;
         }
     };
+
+    // the video area changes size when bars appear or disappear, not only on
+    // window resize
+    new ResizeObserver(() => layoutVideos()).observe(canvas);
 
     // textContent everywhere: a nickname can't inject HTML
     const decorate = (id: string, entry: Tile) => {
