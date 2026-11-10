@@ -129,9 +129,13 @@ const showError = (message: string) => {
     alert(message);
 };
 
+const backToLobby = document.querySelector('#back-to-lobby');
+
 const showCallControls = (inCall: boolean) => {
     joinArea.classList.toggle('hidden', inCall);
     callButtons.classList.toggle('hidden', !inCall);
+    // in a call, Exit call takes you back (and asks first during a game)
+    backToLobby?.classList.toggle('hidden', inCall);
 };
 
 const leaveCall = () => {
@@ -244,6 +248,7 @@ const onExitClick = () => {
         return;
     }
     leaveCall();
+    window.location.assign('/'); // back to the lobby
 };
 
 // closing or reloading the tab: the browser shows its own "Leave site?" prompt

@@ -115,7 +115,13 @@ registerRoomSocket(io, {
 app.use(express.static(__dirname + '/views'));
 
 // 404 route
-app.use((_, res) => res.status(404).send('404 Not Found'));
+app.use((req, res) => {
+    res.status(404);
+    if (req.path.startsWith('/api/')) {
+        return res.json({ error: 'Not found' }); // the API answers in JSON
+    }
+    return res.render('404');
+});
 
 httpServer.listen(PORT, () =>
     Log.info(`Listening at ${useHttps ? 'https' : 'http'}://${HOST}:${PORT}`)

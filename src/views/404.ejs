@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <%- include('partials/head', {
+            title: 'Page not found · Mafia Online',
+            description: "This page doesn't exist. Head back to the Mafia Online lobby to create or join a room.",
+        }) %>
+        <meta name="robots" content="noindex" />
+    </head>
+    <body>
+        <div id="main">
+            <p class="credit">
+                Made by
+                <a
+                    href="https://nicklukic.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Nick Lukic</a
+                >
+            </p>
+
+            <div class="not-found">
+                <img
+                    class="not-found-hat"
+                    src="/favicon.svg"
+                    alt=""
+                    width="180"
+                    height="180"
+                />
+                <p class="not-found-code">404</p>
+                <h1>This page sleeps with the fishes.</h1>
+                <p class="not-found-text">
+                    It doesn't exist, or it was never here to begin with. Nobody
+                    saw anything.
+                </p>
+                <a class="not-found-back" href="/">Back to the lobby</a>
+            </div>
+        </div>
+    </body>
+</html>

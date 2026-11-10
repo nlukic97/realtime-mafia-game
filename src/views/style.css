@@ -800,11 +800,27 @@ video {
 }
 
 /* the Rules button (top right, on every page) and its window */
-.rules-open {
+/* top right: Rules (and Back to lobby on the room page) */
+.top-actions {
     position: fixed;
     top: 14px;
     right: 16px;
-    z-index: 95; /* above the full-screen game messages: the rules are always reachable */
+    z-index: 95; /* above the full-screen game messages: always reachable */
+    display: flex;
+    gap: 8px;
+}
+
+/* the global `a` rule positions links absolutely; these sit in the group */
+a.top-action {
+    position: static;
+    font-size: 15px;
+}
+
+a.top-action:hover {
+    transform: none;
+}
+
+.top-action {
     padding: 8px 16px;
     border: 1px solid rgba(255, 255, 255, 0.3);
     border-radius: 999px;
@@ -816,7 +832,7 @@ video {
     cursor: pointer;
 }
 
-.rules-open:hover {
+.top-action:hover {
     background-color: rgba(60, 60, 60, 0.9);
 }
 
@@ -966,4 +982,93 @@ video {
 .credit a:hover {
     transform: none;
     text-decoration-color: #e53935;
+}
+
+/* the 404 page */
+.not-found {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    text-align: center;
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+}
+
+/* the hat, tipped as if it had just been knocked off */
+.not-found-hat {
+    width: 180px;
+    height: 180px;
+    border-radius: 36px;
+    transform: rotate(-12deg);
+    filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.6));
+    animation: hat-sway 4s ease-in-out infinite;
+}
+
+@keyframes hat-sway {
+    0%,
+    100% {
+        transform: rotate(-12deg) translateY(0);
+    }
+    50% {
+        transform: rotate(-8deg) translateY(-6px);
+    }
+}
+
+.not-found-code {
+    margin: 28px 0 4px;
+    color: #e53935;
+    font-size: 20px;
+    letter-spacing: 0.4em;
+}
+
+.not-found h1 {
+    margin: 0 0 12px;
+    font-size: clamp(1.6rem, 4vw, 2.4rem);
+}
+
+.not-found-text {
+    max-width: 420px;
+    margin: 0 0 28px;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 17px;
+}
+
+/* the global `a` rule positions links absolutely; this one sits in the page */
+.not-found a.not-found-back {
+    position: static;
+    padding: 12px 30px;
+    border-radius: 8px;
+    background-color: #2d8cff;
+    font-size: 1.1rem;
+}
+
+.not-found a.not-found-back:hover {
+    transform: none;
+    background-color: #1761b6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .not-found-hat {
+        animation: none;
+    }
+}
+
+/* the room page's top left: Back to lobby, then the credit beside it */
+.top-left {
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    z-index: 95; /* like the Rules button: above the full-screen game messages */
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+/* inside the group, the credit is placed by the group, not on its own */
+.top-left .credit {
+    position: static;
 }

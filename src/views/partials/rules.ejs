@@ -1,8 +1,10 @@
 <%#
-    The Rules button (fixed, top right) and the window it opens.
+    The Rules button (top right) and the window it opens.
     Shared by the lobby and the room page; src/client/rules.ts opens and closes it.
 %>
-<button id="rules-open" class="rules-open" type="button">Rules</button>
+<div class="top-actions">
+    <button id="rules-open" class="top-action" type="button">Rules</button>
+</div>
 
 <dialog id="rules" class="rules" aria-labelledby="rules-title">
     <button id="rules-close" class="rules-close" type="button" aria-label="Close">
