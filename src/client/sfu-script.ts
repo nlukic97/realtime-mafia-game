@@ -37,6 +37,44 @@ const joinButton = getElement('#join-btn button');
 const callButtons = getElement('#buttons');
 const exitButton = getElement('#exit-btn');
 const nicknameInput = getElement('#nickname') as HTMLInputElement;
+const passwordInput = getElement('#room-password') as HTMLInputElement;
+
+// a room with a password: ask for it, unless this browser already has access
+// (its join cookie, e.g. after a reload). The cookie itself is httpOnly, so
+// the page can't read it; the server tells us whether we're "unlocked"
+let needsPassword = false;
+const checkRoomAccess = async () => {
+    try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+        if (!res.ok) {
+            return;
+        }
+        const info: { hasPassword: boolean; unlocked: boolean } =
+            await res.json();
+        needsPassword = info.hasPassword && !info.unlocked;
+        passwordInput.classList.toggle('hidden', !needsPassword);
+        passwordInput.required = needsPassword;
+    } catch {
+        // no answer: try joining; the server still checks
+    }
+};
+void checkRoomAccess();
+document.title = `Room ${roomId}`;
+
+// the password → the server sets this room's join cookie (over HTTPS);
+// returns an error message, or null when it worked
+const unlockRoom = async (password: string): Promise<string | null> => {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+    });
+    if (res.ok) {
+        return null;
+    }
+    const body: { error?: string } = await res.json().catch(() => ({}));
+    return body.error ?? 'Could not check the password';
+};
 const gameElements = {
     bar: getElement('#game-bar'),
     status: getElement('#game-status'),
@@ -119,6 +157,19 @@ const joinCall = async (event: SubmitEvent) => {
         return;
     }
     rememberNickname(nickname);
+
+    // the password first, so the socket below connects with the join cookie
+    if (needsPassword) {
+        const error = await unlockRoom(passwordInput.value);
+        if (error) {
+            showError(error);
+            return;
+        }
+        needsPassword = false;
+        passwordInput.value = '';
+        passwordInput.classList.add('hidden');
+        passwordInput.required = false;
+    }
 
     showCallControls(true);
 

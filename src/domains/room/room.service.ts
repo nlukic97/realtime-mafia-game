@@ -1,4 +1,4 @@
-import { v6 as uuidv6 } from 'uuid';
+import { randomInt } from 'node:crypto';
 import type { types as mediasoupTypes } from 'mediasoup';
 
 // Room membership: which users are in which room, and each room's router.
@@ -74,6 +74,9 @@ export interface IRoomService {
     getRoomSummary: (roomId: string) => Promise<RoomSummary | null>;
 }
 
+export const ROOM_CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const ROOM_CODE_LENGTH = 6;
+
 const MAX_USERS_PER_ROOM = 8; // @todo potentially configurable as the game goes along
 
 export const createRoomService = ({
@@ -103,8 +106,17 @@ export const createRoomService = ({
         };
     };
 
+    // a 6-letter code like "QXJPMF", unused by any current room. No I or O:
+    // they're easy to mix up with 1 and 0 when reading a code out loud
     const generateRandomRoomId = (): string => {
-        return uuidv6();
+        let code: string;
+        do {
+            code = Array.from(
+                { length: ROOM_CODE_LENGTH },
+                () => ROOM_CODE_LETTERS[randomInt(ROOM_CODE_LETTERS.length)]
+            ).join('');
+        } while (rooms.has(code));
+        return code;
     };
 
     // nicknames are compared without surrounding spaces and ignoring case

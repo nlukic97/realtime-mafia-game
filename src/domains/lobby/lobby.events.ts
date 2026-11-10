@@ -1,7 +1,9 @@
 import type { DefaultEventsMap, Namespace } from 'socket.io';
-import type { RoomSummary } from '../room/room.service.ts';
+import type { RoomSummary as RoomServiceSummary } from '../room/room.service.ts';
 
-export type { RoomSummary };
+// what the lobby shows about a room: the room's summary, plus whether
+// joining it needs a password (shown as a lock)
+export type RoomSummary = RoomServiceSummary & { hasPassword: boolean };
 
 // Events the lobby page sends to the server (none yet)
 export type LobbyClientToServerEvents = Record<string, never>;

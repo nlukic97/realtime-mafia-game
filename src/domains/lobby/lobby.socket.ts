@@ -1,15 +1,30 @@
 import type Logger from '../../lib/Log.ts';
-import type { IRoomService, RoomChange } from '../room/room.service.ts';
-import type { LobbyNamespace } from './lobby.events.ts';
+import type { IRoomAccess } from '../room/room.access.ts';
+import type {
+    IRoomService,
+    RoomChange,
+    RoomSummary as RoomServiceSummary,
+} from '../room/room.service.ts';
+import type { LobbyNamespace, RoomSummary } from './lobby.events.ts';
 
 type LobbySocketDeps = {
     log: Logger;
     roomService: IRoomService;
+    roomAccess: IRoomAccess;
 };
+
+// the room's summary plus its lock
+const withLock = (
+    room: RoomServiceSummary,
+    roomAccess: IRoomAccess
+): RoomSummary => ({
+    ...room,
+    hasPassword: roomAccess.hasPassword(room.roomId),
+});
 
 export const registerLobbySocket = (
     lobby: LobbyNamespace,
-    { log, roomService }: LobbySocketDeps
+    { log, roomService, roomAccess }: LobbySocketDeps
 ) => {
     // every (re)connect gets the full list, so a client that missed changes
     // while disconnected is correct again. The list is built and sent with no
@@ -18,7 +33,11 @@ export const registerLobbySocket = (
         log.info(`Socket ${socket.id} has connected to the lobby.`);
 
         try {
-            socket.emit('rooms', await roomService.listRooms());
+            const rooms = await roomService.listRooms();
+            socket.emit(
+                'rooms',
+                rooms.map((room) => withLock(room, roomAccess))
+            );
         } catch (err) {
             const error = err instanceof Error ? err.message : String(err);
             log.error(`[lobby] socket ${socket.id}: ${error}`);
@@ -28,7 +47,8 @@ export const registerLobbySocket = (
 
 // sends a room change to every lobby page; passed to the room's and game's socket handlers
 export const createLobbyNotifier =
-    (lobby: LobbyNamespace) => (change: RoomChange) => {
+    (lobby: LobbyNamespace, roomAccess: IRoomAccess) =>
+    (change: RoomChange) => {
         // a room with a running game can't be joined, so the lobby doesn't list it.
         // Covers every update (e.g. someone leaving mid-game), so it never reappears
         if (change.type !== 'deleted' && change.room.locked) {
@@ -38,10 +58,10 @@ export const createLobbyNotifier =
 
         switch (change.type) {
             case 'created':
-                lobby.emit('roomCreated', change.room);
+                lobby.emit('roomCreated', withLock(change.room, roomAccess));
                 break;
             case 'updated':
-                lobby.emit('roomUpdated', change.room);
+                lobby.emit('roomUpdated', withLock(change.room, roomAccess));
                 break;
             case 'deleted':
                 lobby.emit('roomDeleted', change.roomId);

@@ -15,6 +15,7 @@ import { registerRoomSocket } from './domains/room/room.socket.ts';
 import { initMediasoup } from './infra/mediasoup.server.ts';
 import { createRoomService } from './domains/room/room.service.ts';
 import { createRoomMediaService } from './domains/room/room.media.ts';
+import { createRoomAccess } from './domains/room/room.access.ts';
 import { createLobbyRouter } from './domains/lobby/lobby.routes.ts';
 import {
     createLobbyNotifier,
@@ -62,23 +63,29 @@ try {
 app.set('view engine', 'ejs');
 app.set('views', __dirname + '/views');
 
+// behind Caddy: trust its X-Forwarded-* headers, so req.ip is the visitor's IP
+// (wrong-password limit) and req.secure says whether they came over HTTPS
+app.set('trust proxy', 'loopback');
+app.use(express.json({ limit: '1kb' })); // the room API's small JSON bodies
+
 /** room setup
  * - service
  * - router handlers
  * - socket handlers
  */
 const roomService = createRoomService({ worker, mediaCodecs });
+const roomAccess = createRoomAccess(); // room passwords and join tokens
 const mediaService = createRoomMediaService({ roomService, webRtcServer });
 
 // lobby: the page at / and its live room list on the /lobby namespace.
 // socket.io types every namespace with the server's (call) events, hence the cast
 const lobby = io.of('/lobby') as unknown as LobbyNamespace;
 app.use(createLobbyRouter());
-registerLobbySocket(lobby, { log: Log, roomService });
+registerLobbySocket(lobby, { log: Log, roomService, roomAccess });
 
 // the game: same sockets as the call (default namespace), its own events
 // (cast for the same reason as the lobby's)
-const notifyLobby = createLobbyNotifier(lobby);
+const notifyLobby = createLobbyNotifier(lobby, roomAccess);
 const game = registerGameSocket(io as unknown as GameServer, {
     log: Log,
     roomService,
@@ -87,8 +94,9 @@ const game = registerGameSocket(io as unknown as GameServer, {
 });
 
 // the call; its handlers tell the lobby and the game when rooms change
-app.use(createRoomRouter({ roomService }));
+app.use(createRoomRouter({ roomService, roomAccess }));
 registerRoomSocket(io, {
+    roomAccess,
     log: Log,
     roomService,
     mediaService,

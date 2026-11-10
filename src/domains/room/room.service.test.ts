@@ -391,4 +391,16 @@ describe('RoomService tests', () => {
         );
         assert.equal((await roomService.getRoomSummary('1'))?.locked, true);
     });
+
+    test('room ids are 6-letter codes, without I or O', () => {
+        const codes = new Set(
+            Array.from({ length: 200 }, () =>
+                roomService.generateRandomRoomId()
+            )
+        );
+        for (const code of codes) {
+            assert.match(code, /^[A-HJ-NP-Z]{6}$/);
+        }
+        assert.ok(codes.size > 190); // practically never the same twice
+    });
 });

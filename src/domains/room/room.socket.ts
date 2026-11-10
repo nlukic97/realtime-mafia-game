@@ -1,5 +1,7 @@
 import type Logger from '../../lib/Log.ts';
+import { parseCookies } from '../../lib/cookies.ts';
 import { createRespond } from '../../lib/socketAck.ts';
+import { accessCookieName, type IRoomAccess } from './room.access.ts';
 import type {
     ClientToServerEvents,
     RoomServer,
@@ -16,6 +18,7 @@ type RoomSocketDeps = {
     log: Logger;
     roomService: IRoomService;
     mediaService: IRoomMediaService;
+    roomAccess: IRoomAccess; // room passwords and join tokens
     // tells the lobby a room was created, changed size or was deleted
     notifyLobby: (change: RoomChange) => void;
     // tells the game someone joined or left (host, player count, deaths)
@@ -31,6 +34,7 @@ export const registerRoomSocket = (
         log,
         roomService,
         mediaService,
+        roomAccess,
         notifyLobby,
         onMembersChanged,
     }: RoomSocketDeps
@@ -83,6 +87,13 @@ export const registerRoomSocket = (
             throw Error('Already in a room');
         }
 
+        // a password room: the browser must have the join cookie (set when the
+        // password was entered over HTTP). Checked once, here
+        const cookies = parseCookies(socket.handshake.headers.cookie);
+        if (!roomAccess.canJoin(roomId, cookies[accessCookieName(roomId)])) {
+            throw Error('This room needs a password');
+        }
+
         log.info(
             `Socket ${socket.id} (${nickname}) is entering room ${roomId}.`
         );
@@ -90,7 +101,9 @@ export const registerRoomSocket = (
         // create room, or join existing room (which checks the nickname)
         const member = { nickname, playerId };
         const created = await roomService.createRoom(roomId, socket.id, member);
-        if (!created) {
+        if (created) {
+            roomAccess.claim(roomId); // it's a real room now: keep its password
+        } else {
             const result = await roomService.joinRoom(
                 roomId,
                 socket.id,
@@ -279,6 +292,7 @@ export const registerRoomSocket = (
             // deleted only if this was the last user
             if (await roomService.deleteRoom(roomId)) {
                 log.info(`Room ${roomId} has been deleted`);
+                roomAccess.forget(roomId);
                 notifyLobby({ type: 'deleted', roomId });
             } else {
                 const summary = await roomService.getRoomSummary(roomId);

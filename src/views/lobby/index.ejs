@@ -22,7 +22,25 @@
             >
             <div class="lobby">
                 <h1>Lobby</h1>
-                <a class="lobby-create" href="/room">Create room</a>
+                <form id="create-room" class="lobby-create-form">
+                    <label class="lobby-check">
+                        <input id="require-password" type="checkbox" />
+                        Require password
+                    </label>
+                    <input
+                        id="create-password"
+                        class="hidden"
+                        type="password"
+                        placeholder="Room password (4-64 characters)"
+                        minlength="4"
+                        maxlength="64"
+                        autocomplete="new-password"
+                    />
+                    <button type="submit" class="lobby-create">
+                        Create room
+                    </button>
+                    <p id="create-error" class="lobby-error hidden"></p>
+                </form>
 
                 <h2>Active rooms</h2>
                 <ul id="room-list" class="lobby-rooms"></ul>

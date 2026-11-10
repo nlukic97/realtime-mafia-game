@@ -34,6 +34,15 @@
                         required
                         autocomplete="nickname"
                     />
+                    <!-- shown only for rooms that need a password -->
+                    <input
+                        id="room-password"
+                        class="hidden"
+                        type="password"
+                        placeholder="Room password"
+                        maxlength="64"
+                        autocomplete="off"
+                    />
                     <button type="submit">Join Call</button>
                 </form>
             </div>

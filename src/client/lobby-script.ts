@@ -25,9 +25,48 @@ const noRooms = getElement('#no-rooms');
 // roomId → summary
 const rooms = new Map<string, RoomSummary>();
 
-// v6 uuids start with the timestamp, so their first characters barely differ;
-// the end is what tells rooms apart
-const shortName = (roomId: string) => roomId.slice(-8);
+// ---- creating a room (optionally with a password)
+
+const createForm = getElement('#create-room');
+const requirePassword = getElement('#require-password') as HTMLInputElement;
+const createPassword = getElement('#create-password') as HTMLInputElement;
+const createError = getElement('#create-error');
+
+const showCreateError = (message: string) => {
+    createError.textContent = message;
+    createError.classList.toggle('hidden', !message);
+};
+
+requirePassword.addEventListener('change', () => {
+    createPassword.classList.toggle('hidden', !requirePassword.checked);
+    createPassword.required = requirePassword.checked;
+    if (requirePassword.checked) {
+        createPassword.focus();
+    }
+});
+
+createForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    showCreateError('');
+
+    // the server picks the code; with a password it also sets our join cookie
+    const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+            requirePassword.checked ? { password: createPassword.value } : {}
+        ),
+    }).catch(() => null);
+
+    const body: { roomId?: string; error?: string } = res
+        ? await res.json().catch(() => ({}))
+        : {};
+    if (!res?.ok || !body.roomId) {
+        showCreateError(body.error ?? 'Could not create a room, try again');
+        return;
+    }
+    window.location.href = `/room/${encodeURIComponent(body.roomId)}`;
+});
 
 const renderRoom = (room: RoomSummary): HTMLLIElement => {
     const item = document.createElement('li');
@@ -35,8 +74,9 @@ const renderRoom = (room: RoomSummary): HTMLLIElement => {
 
     const name = document.createElement('span');
     name.className = 'lobby-room-name';
-    name.textContent = shortName(room.roomId);
-    name.title = room.roomId;
+    // the room's 6-letter code, with a lock if joining needs a password
+    name.textContent = room.hasPassword ? `🔒 ${room.roomId}` : room.roomId;
+    name.title = room.hasPassword ? 'Needs a password' : '';
 
     const count = document.createElement('span');
     count.className = 'lobby-room-count';
