@@ -38,6 +38,8 @@ export type GamePanel = {
     stop: () => void; // after leaving
     // true while a game runs and we're alive in it (leaving would kill us)
     isPlayingAlive: () => boolean;
+    // your role in the current game, if any (e.g. to mark it in the rules)
+    getMyRole: () => Role | null;
 };
 
 const ROLE_NAMES: Record<Role, string> = {
@@ -663,5 +665,10 @@ export const createGamePanel = ({
         state.phase !== 'ended' &&
         state.players.some((p) => p.userId === socket.id && p.alive);
 
-    return { start, stop, isPlayingAlive };
+    return {
+        start,
+        stop,
+        isPlayingAlive,
+        getMyRole: () => state?.myRole ?? null,
+    };
 };

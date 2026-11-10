@@ -68,6 +68,13 @@ app.set('views', __dirname + '/views');
 app.set('trust proxy', 'loopback');
 app.use(express.json({ limit: '1kb' })); // the room API's small JSON bodies
 
+// every page's full address, for link previews (they need absolute URLs)
+app.use((req, res, next) => {
+    res.locals.baseUrl = `${req.protocol}://${req.get('host')}`;
+    res.locals.pageUrl = res.locals.baseUrl + req.originalUrl;
+    next();
+});
+
 /** room setup
  * - service
  * - router handlers

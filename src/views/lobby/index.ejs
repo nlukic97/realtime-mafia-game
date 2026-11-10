@@ -1,18 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Zoom clone - Lobby</title>
-        <link rel="stylesheet" href="/style.css?v=25557" />
-
-        <script
-            src="https://kit.fontawesome.com/279db593be.js"
-            crossorigin="anonymous"
-        ></script>
+        <%- include('../partials/head', {
+            title: 'Mafia Online',
+            description: 'Play Mafia with friends, live on video: mafia, doctor, detective and citizens. Create a room, share the code, and play with 5-8 players right in your browser.',
+        }) %>
     </head>
     <body>
         <div id="main">
+            <!--
             <a
                 href="https://github.com/nlukic97/WebRTC-video-chat"
                 target="_blank"
@@ -20,8 +16,18 @@
             >
                 <i class="fab fa-github"></i> nlukic97</a
             >
+            -->
+            <p class="credit">
+                Made by
+                <a
+                    href="https://nicklukic.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Nick Lukic</a
+                >
+            </p>
             <div class="lobby">
-                <h1>Lobby</h1>
+                <h1>Mafia <span class="title-accent">Online</span></h1>
                 <form id="create-room" class="lobby-create-form">
                     <label class="lobby-check">
                         <input id="require-password" type="checkbox" />
@@ -47,6 +53,7 @@
                 <p id="no-rooms" class="lobby-empty">No active rooms</p>
             </div>
         </div>
+        <%- include('../partials/rules') %>
         <script type="module" src="/lobby-script.js"></script>
     </body>
 </html>

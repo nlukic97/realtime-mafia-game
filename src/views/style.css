@@ -793,3 +793,177 @@ video {
     margin: 0;
     color: #ef5350;
 }
+
+/* lobby: the title */
+.title-accent {
+    color: #e53935;
+}
+
+/* the Rules button (top right, on every page) and its window */
+.rules-open {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    z-index: 95; /* above the full-screen game messages: the rules are always reachable */
+    padding: 8px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 999px;
+    background-color: rgba(30, 30, 30, 0.85);
+    color: #fff;
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.rules-open:hover {
+    background-color: rgba(60, 60, 60, 0.9);
+}
+
+.rules {
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    padding: 28px 32px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 14px;
+    background-color: rgb(28, 27, 27);
+    color: rgba(255, 255, 255, 0.88);
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    box-sizing: border-box;
+}
+
+.rules::backdrop {
+    background-color: rgba(0, 0, 0, 0.7);
+}
+
+.rules h2 {
+    margin: 0 0 8px;
+    color: #fff;
+    font-size: 1.6rem;
+}
+
+.rules h3 {
+    margin: 26px 0 8px;
+    color: #fff;
+    font-size: 1.15rem;
+}
+
+.rules h4 {
+    margin: 0 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #fff;
+}
+
+.rules p,
+.rules ol,
+.rules ul {
+    margin: 0 0 8px;
+}
+
+.rules ol,
+.rules ul {
+    padding-left: 22px;
+}
+
+.rules-intro {
+    color: rgba(255, 255, 255, 0.75);
+}
+
+.rules-note {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 14px;
+}
+
+.rules-close {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.rules-close:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.rules-roles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+/* each role in its game color */
+.rules-role {
+    padding: 10px 14px;
+    border-left: 4px solid;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.rules-role[data-role='mafia'] {
+    border-color: #d32f2f;
+}
+.rules-role[data-role='doctor'] {
+    border-color: #2e7d32;
+}
+.rules-role[data-role='detective'] {
+    border-color: #1976d2;
+}
+.rules-role[data-role='citizen'] {
+    border-color: #9e9e9e;
+}
+
+/* your own role, during a game */
+.rules-you {
+    display: none;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background-color: #fff;
+    color: #121010;
+    font-size: 12px;
+}
+.rules-role.mine {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+.rules-role.mine .rules-you {
+    display: inline-block;
+}
+
+/* "Made by Nick Lukic", top left on every page */
+.credit {
+    position: absolute;
+    left: 2%;
+    top: 3%;
+    z-index: 70;
+    margin: 0;
+    color: rgba(255, 255, 255, 0.7);
+    font-family:
+        'Gill Sans', 'Gill Sans MT', Calibri, 'Trebuchet MS', sans-serif;
+    font-size: 16px;
+}
+
+/* the global `a` rule positions links absolutely; this one sits in the sentence */
+.credit a {
+    position: static;
+    font-size: inherit;
+    color: #fff;
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+    text-underline-offset: 3px;
+}
+
+.credit a:hover {
+    transform: none;
+    text-decoration-color: #e53935;
+}

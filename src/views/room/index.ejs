@@ -1,21 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>Zoom clone</title>
-        <link rel="stylesheet" href="/style.css?v=25556" />
-
-        <script
-            src="https://kit.fontawesome.com/279db593be.js"
-            crossorigin="anonymous"
-        ></script>
-        <script>
-            const ROOM_ID = '<%= roomId %>';
-        </script>
+        <%- include('../partials/head', {
+            title: `Room ${roomId} · Mafia Online`,
+            description: `You're invited to Mafia Online room ${roomId}: the classic party game of mafia, doctor, detective and citizens, live on video. 5-8 players, right in your browser.`,
+        }) %>
     </head>
     <body>
         <div id="main">
+            <!--
             <a
                 href="https://github.com/nlukic97/WebRTC-video-chat"
                 target="_blank"
@@ -23,6 +16,16 @@
             >
                 <i class="fab fa-github"></i> nlukic97</a
             >
+            -->
+            <p class="credit">
+                Made by
+                <a
+                    href="https://nicklukic.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Nick Lukic</a
+                >
+            </p>
             <div id="canvas">
                 <div id="video-grid"></div>
                 <form id="join-btn" class="text-center">
@@ -65,6 +68,7 @@
                 <div id="exit-btn">Exit call</div>
             </div>
         </div>
+        <%- include('../partials/rules') %>
         <script type="module" src="/sfu-script.js"></script>
         <!-- So we defined the static files of the server so we can use it here-->
     </body>

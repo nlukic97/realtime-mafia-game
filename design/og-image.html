@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+    The 1200×630 link-preview image (src/views/og-image.png), shown when
+    someone shares a link to the game in WhatsApp, Discord, Messenger...
+    Regenerate: see design/README.md
+-->
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <style>
+            html,
+            body {
+                margin: 0;
+                width: 1200px;
+                height: 630px;
+                overflow: hidden;
+            }
+            body {
+                display: flex;
+                align-items: center;
+                gap: 64px;
+                padding: 0 90px;
+                box-sizing: border-box;
+                background:
+                    radial-gradient(
+                        circle at 26% 55%,
+                        rgba(140, 30, 30, 0.45),
+                        transparent 55%
+                    ),
+                    linear-gradient(135deg, #1c1717, #0d0b0b);
+                color: #f4efe6;
+                font-family: Georgia, 'Times New Roman', serif;
+            }
+            img {
+                width: 380px;
+                height: 380px;
+                flex: none;
+                filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.6));
+            }
+            h1 {
+                margin: 0 0 18px;
+                font-size: 92px;
+                font-weight: normal;
+                letter-spacing: 1px;
+                line-height: 1;
+            }
+            h1 span {
+                color: #e53935;
+            }
+            p {
+                margin: 0 0 34px;
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 30px;
+                line-height: 1.4;
+                color: rgba(244, 239, 230, 0.8);
+            }
+            .roles {
+                display: flex;
+                gap: 14px;
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 22px;
+            }
+            .roles span {
+                padding: 8px 18px;
+                border-radius: 999px;
+                color: #fff;
+            }
+        </style>
+    </head>
+    <body>
+        <img src="../src/views/favicon.svg" alt="" />
+        <div>
+            <h1>Mafia <span>Online</span></h1>
+            <p>
+                The classic party game, live on video.<br />
+                5–8 players, right in your browser.
+            </p>
+            <div class="roles">
+                <span style="background: #d32f2f">Mafia</span>
+                <span style="background: #2e7d32">Doctor</span>
+                <span style="background: #1976d2">Detective</span>
+                <span style="background: #616161">Citizen</span>
+            </div>
+        </div>
+    </body>
+</html>

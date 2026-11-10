@@ -1,0 +1,103 @@
+<%#
+    The Rules button (fixed, top right) and the window it opens.
+    Shared by the lobby and the room page; src/client/rules.ts opens and closes it.
+%>
+<button id="rules-open" class="rules-open" type="button">Rules</button>
+
+<dialog id="rules" class="rules" aria-labelledby="rules-title">
+    <button id="rules-close" class="rules-close" type="button" aria-label="Close">
+        ✕
+    </button>
+
+    <h2 id="rules-title">How to play Mafia Online</h2>
+    <p class="rules-intro">
+        A town has a mafia problem. The mafia hide among the citizens and strike
+        at night. During the day, the town talks it over and votes someone out,
+        hoping it's one of the mafia.
+    </p>
+
+    <h3>The roles</h3>
+    <p class="rules-note">
+        Your role is secret: only you see it. The mafia also know each other.
+    </p>
+    <div class="rules-roles">
+        <article class="rules-role" data-role="mafia">
+            <h4>Mafia <span class="rules-you">You</span></h4>
+            <p>
+                Every night, choose someone to kill. With two mafia, one
+                proposes a target and the other accepts or rejects it. If you
+                can't agree in time, a random player is killed.
+            </p>
+        </article>
+        <article class="rules-role" data-role="doctor">
+            <h4>Doctor <span class="rules-you">You</span></h4>
+            <p>
+                Every night, choose one player to heal, yourself included. If
+                you heal the mafia's target, nobody dies.
+            </p>
+        </article>
+        <article class="rules-role" data-role="detective">
+            <h4>Detective <span class="rules-you">You</span></h4>
+            <p>
+                Every night, check one other player and find out whether they
+                are mafia or not.
+            </p>
+        </article>
+        <article class="rules-role" data-role="citizen">
+            <h4>Citizen <span class="rules-you">You</span></h4>
+            <p>
+                No night action. Watch, listen, and use your vote well: you're
+                the town's biggest strength.
+            </p>
+        </article>
+    </div>
+    <p class="rules-note">
+        5-6 players: 1 mafia. 7-8 players: 2 mafia. There's always one doctor
+        and one detective; everyone else is a citizen.
+    </p>
+
+    <h3>A round</h3>
+    <ol>
+        <li>
+            <strong>Nightfall.</strong> The city goes to sleep.
+        </li>
+        <li>
+            <strong>Night.</strong> The mafia, then the doctor, then the
+            detective take their turn. Everyone else is asleep: no one can see
+            or hear anyone.
+        </li>
+        <li>
+            <strong>Morning.</strong> Find out who was killed, or that there
+            was an attempted murder.
+        </li>
+        <li>
+            <strong>Day.</strong> 2 minutes to talk and vote. Vote for a player
+            or skip; votes are public and can't be changed. The player with the
+            most votes is out. A tie, or more skips, means nobody is.
+        </li>
+    </ol>
+    <p class="rules-note">
+        Roles stay secret, even when someone is killed or voted out.
+    </p>
+
+    <h3>Winning</h3>
+    <ul>
+        <li><strong>Citizens</strong> win when all the mafia are out.</li>
+        <li>
+            <strong>Mafia</strong> win when there are as many of them as
+            everyone else.
+        </li>
+    </ul>
+
+    <h3>When you're out</h3>
+    <p>
+        The living can no longer see or hear you. During the day, you still
+        watch and listen to them. At night, you can talk with the other dead
+        and watch whoever is choosing. Leaving during a game counts as dying.
+    </p>
+
+    <p class="rules-note">
+        5-8 players. The first player in the room is the host and starts the
+        game.
+    </p>
+</dialog>

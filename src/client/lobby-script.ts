@@ -10,6 +10,7 @@ import type {
     LobbyServerToClientEvents,
     RoomSummary,
 } from '../domains/lobby/lobby.events.ts';
+import { setupRules } from './rules.ts';
 
 const getElement = (selector: string): HTMLElement => {
     const element = document.querySelector<HTMLElement>(selector);
@@ -104,6 +105,8 @@ const render = () => {
     roomList.replaceChildren(...[...rooms.values()].map(renderRoom));
     noRooms.classList.toggle('hidden', rooms.size > 0);
 };
+
+setupRules();
 
 const socket: Socket<LobbyServerToClientEvents, LobbyClientToServerEvents> =
     io('/lobby');

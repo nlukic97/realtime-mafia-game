@@ -17,6 +17,7 @@ import {
     type MediaSession,
 } from './media-session.ts';
 import type { RoomClientSocket } from './signaling.ts';
+import { setupRules } from './rules.ts';
 import { createVideoGrid } from './video-grid.ts';
 
 const getElement = (selector: string): HTMLElement => {
@@ -59,7 +60,7 @@ const checkRoomAccess = async () => {
     }
 };
 void checkRoomAccess();
-document.title = `Room ${roomId}`;
+document.title = `Room ${roomId} · Mafia Online`;
 
 // the password → the server sets this room's join cookie (over HTTPS);
 // returns an error message, or null when it worked
@@ -255,4 +256,7 @@ window.addEventListener('beforeunload', (event) => {
 
 // registered once, however many times the user re-joins
 joinArea.addEventListener('submit', joinCall);
+
+// the Rules window, with your role marked during a game
+setupRules(() => gamePanel?.getMyRole() ?? null);
 exitButton.addEventListener('click', onExitClick);
