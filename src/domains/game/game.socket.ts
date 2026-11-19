@@ -1,19 +1,20 @@
 import type Logger from '../../lib/Log.ts';
 import { createRespond } from '../../lib/socketAck.ts';
-import type { IRoomMediaService } from '../room/room.media.ts';
+import type { IMediaService } from '../media/media.service.ts';
 import type { IRoomService, RoomChange } from '../room/room.service.ts';
 import type { GameServer, GameSocket } from './game.events.ts';
-import {
-    createGameService,
-    type ActionResult,
-    type StartResult,
+import type {
+    ActionResult,
+    IGameService,
+    StartResult,
 } from './game.service.ts';
 
 type GameSocketDeps = {
     log: Logger;
     roomService: IRoomService;
+    gameService: IGameService;
     // who sees and hears whom follows the game (night, dead players)
-    mediaService: IRoomMediaService;
+    mediaService: IMediaService;
     // the lobby hides a room while its game runs, and lists it again after
     notifyLobby: (change: RoomChange) => void;
 };
@@ -37,7 +38,7 @@ const isString = (value: unknown): value is string =>
 
 export const registerGameSocket = (
     io: GameServer,
-    { log, roomService, mediaService, notifyLobby }: GameSocketDeps
+    { log, roomService, gameService, mediaService, notifyLobby }: GameSocketDeps
 ) => {
     const respond = createRespond(log);
 
@@ -52,30 +53,27 @@ export const registerGameSocket = (
         );
     };
 
-    const gameService = createGameService({
-        roomService,
-        // after every phase change or action (including timer-driven ones):
-        // first who receives whose media, then everyone's new state
-        onChange: (roomId) => {
-            mediaService
-                .applyPolicy(roomId)
-                .then(() => sendGameState(roomId))
-                .catch((err) =>
-                    log.error(`[game] updating room ${roomId}: ${err}`)
-                );
-        },
-        // the room is unlocked again: the lobby may list it
-        onEnded: async (roomId) => {
-            log.info(`Game ended in room ${roomId}`);
-            const summary = await roomService.getRoomSummary(roomId);
-            if (summary) {
-                notifyLobby({ type: 'created', room: summary });
-            }
-        },
-    });
+    // the game service calls this after every phase change or action
+    // (including timer-driven ones): first who receives whose media, then
+    // everyone's new state
+    const onChange = (roomId: string) => {
+        mediaService
+            .applyPolicy(roomId)
+            .then(() => sendGameState(roomId))
+            .catch((err) =>
+                log.error(`[game] updating room ${roomId}: ${err}`)
+            );
+    };
 
-    // the media service pauses/resumes consumers by the game's rules
-    mediaService.setReceivePolicy(gameService.canReceive);
+    // the game service calls this when a game ends: the room is unlocked
+    // again, so the lobby may list it
+    const onEnded = async (roomId: string) => {
+        log.info(`Game ended in room ${roomId}`);
+        const summary = await roomService.getRoomSummary(roomId);
+        if (summary) {
+            notifyLobby({ type: 'created', room: summary });
+        }
+    };
 
     const requireRoomId = (socket: GameSocket): string => {
         const { roomId } = socket.data;
@@ -197,5 +195,5 @@ export const registerGameSocket = (
         }
     };
 
-    return { onMembersChanged };
+    return { onMembersChanged, onChange, onEnded };
 };

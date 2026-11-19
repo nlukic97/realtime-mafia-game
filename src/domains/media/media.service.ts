@@ -3,15 +3,18 @@ import type {
     DtlsParameters,
     MediaKind,
     Producer,
+    Router,
+    RouterRtpCodecCapability,
     RtpCapabilities,
     RtpParameters,
     WebRtcServer,
     WebRtcTransport,
+    Worker,
 } from 'mediasoup/types';
-import type { IRoomService } from './room.service.ts';
 
-// Per-user mediasoup objects: two transports, a producer per kind, and the
-// consumers of everyone else. Uses the room service for the router and membership.
+// Everything mediasoup, per room: the room's router, and per user two
+// transports, a producer per kind, and the consumers of everyone else.
+// Knows nothing about membership: the socket handlers check that first.
 
 // a consumer, plus whose media it carries and whether its client is ready for it
 type ConsumerEntry = {
@@ -35,19 +38,27 @@ export type ReceivePolicy = (
     ownerUserId: string
 ) => boolean;
 
-export type ProducerInfo = {
+// a producer someone else in the room has, so the client can consume it
+export type RoomProducer = {
     producerId: string;
-    userId: string;
-    nickname: string; // the producer owner's, for the video tile label
+    userId: string; // whose producer it is
     kind: MediaKind;
 };
 
-type RoomMediaServiceArgs = {
-    roomService: IRoomService;
+type MediaServiceArgs = {
+    worker: Worker;
+    mediaCodecs: RouterRtpCodecCapability[];
     webRtcServer: WebRtcServer;
+    // who may receive whose media; without one, everyone receives everyone
+    canReceive?: ReceivePolicy;
 };
 
-export interface IRoomMediaService {
+export interface IMediaService {
+    // the room's router: created once, however many ask at the same time
+    createRouter: (roomId: string) => Promise<Router>;
+    getRouter: (roomId: string) => Promise<Router | null>;
+    // closing the router also closes everything created on it
+    closeRouter: (roomId: string) => void;
     createWebRtcTransports: (
         roomId: string,
         userId: string
@@ -67,10 +78,7 @@ export interface IRoomMediaService {
         kind: MediaKind,
         rtpParameters: RtpParameters
     ) => Promise<Producer | null>;
-    getProducers: (
-        roomId: string,
-        exceptUserId: string
-    ) => Promise<ProducerInfo[]>;
+    getProducers: (roomId: string, exceptUserId: string) => RoomProducer[];
     createConsumer: (
         roomId: string,
         userId: string,
@@ -83,31 +91,58 @@ export interface IRoomMediaService {
         consumerId: string
     ) => Promise<boolean>;
     closeUser: (roomId: string, userId: string) => void;
-    // who may receive whose media; consumers follow it from now on
-    setReceivePolicy: (policy: ReceivePolicy) => void;
     // pause / resume every ready consumer in the room to match the policy
     applyPolicy: (roomId: string) => Promise<void>;
 }
 
-export const createRoomMediaService = ({
-    roomService,
+export const createMediaService = ({
+    worker,
+    mediaCodecs,
     webRtcServer,
-}: RoomMediaServiceArgs): IRoomMediaService => {
+    canReceive = () => true,
+}: MediaServiceArgs): IMediaService => {
+    /** roomId → the room's router. A promise, stored before any await,
+     * so two users creating the same room at once get the same router
+     */
+    const routers = new Map<string, Promise<Router>>();
     // roomId → userId → that user's media
     const rooms = new Map<string, Map<string, UserMedia>>();
 
-    // without a policy (no game), everyone receives everyone
-    let policy: ReceivePolicy = () => true;
-    const setReceivePolicy = (newPolicy: ReceivePolicy) => {
-        policy = newPolicy;
+    const createRouter = (roomId: string): Promise<Router> => {
+        const existing = routers.get(roomId);
+        if (existing) {
+            return existing;
+        }
+
+        const router = worker.createRouter({ mediaCodecs });
+        routers.set(roomId, router);
+        // failed: forget it, so the next attempt can try again
+        router.catch(() => routers.delete(roomId));
+        return router;
+    };
+
+    const getRouter = async (roomId: string): Promise<Router | null> => {
+        try {
+            return (await routers.get(roomId)) ?? null;
+        } catch {
+            return null; // its creation failed
+        }
+    };
+
+    const closeRouter = (roomId: string) => {
+        const router = routers.get(roomId);
+        routers.delete(roomId);
+        rooms.delete(roomId);
+        // closes it even if it's still being created
+        router?.then((r) => r.close()).catch(() => {});
     };
 
     const getUserMedia = (roomId: string, userId: string) =>
         rooms.get(roomId)?.get(userId);
 
     const createWebRtcTransports = async (roomId: string, userId: string) => {
-        const router = await roomService.getRouter(roomId);
-        if (!router || !(await roomService.isInRoom(roomId, userId))) {
+        const router = await getRouter(roomId);
+        if (!router) {
             return null;
         }
 
@@ -120,13 +155,6 @@ export const createRoomMediaService = ({
         };
         const sendTransport = await router.createWebRtcTransport(options);
         const receiveTransport = await router.createWebRtcTransport(options);
-
-        // the user left while we were waiting: don't keep anything
-        if (!(await roomService.isInRoom(roomId, userId))) {
-            sendTransport.close();
-            receiveTransport.close();
-            return null;
-        }
 
         // asked again (e.g. a retry): close the previous transports, don't leak them
         closeUser(roomId, userId);
@@ -187,11 +215,11 @@ export const createRoomMediaService = ({
     };
 
     // producers of every user in the room except `exceptUserId` (the user asking)
-    const getProducers = async (
+    const getProducers = (
         roomId: string,
         exceptUserId: string
-    ): Promise<ProducerInfo[]> => {
-        const producers: { userId: string; producer: Producer }[] = [];
+    ): RoomProducer[] => {
+        const producers: RoomProducer[] = [];
 
         for (const [userId, media] of rooms.get(roomId) ?? []) {
             if (userId === exceptUserId) {
@@ -199,20 +227,15 @@ export const createRoomMediaService = ({
             }
             for (const producer of media.producers.values()) {
                 if (!producer.closed) {
-                    producers.push({ userId, producer });
+                    producers.push({
+                        producerId: producer.id,
+                        userId,
+                        kind: producer.kind,
+                    });
                 }
             }
         }
-
-        // add each owner's nickname (membership lives in the room service)
-        return Promise.all(
-            producers.map(async ({ userId, producer }) => ({
-                producerId: producer.id,
-                userId,
-                nickname: (await roomService.getNickname(roomId, userId)) ?? '',
-                kind: producer.kind,
-            }))
-        );
+        return producers;
     };
 
     // creates a paused consumer of `producerId` on the user's receive transport
@@ -222,7 +245,7 @@ export const createRoomMediaService = ({
         producerId: string,
         rtpCapabilities: RtpCapabilities
     ): Promise<Consumer | null> => {
-        const router = await roomService.getRouter(roomId);
+        const router = await getRouter(roomId);
         const media = getUserMedia(roomId, userId);
         if (!router || !media) {
             return null;
@@ -275,7 +298,7 @@ export const createRoomMediaService = ({
         // the client is ready; whether media actually flows is the policy's call.
         // Asking to resume can't get around it: if not allowed, it stays paused
         entry.ready = true;
-        if (policy(roomId, userId, entry.ownerUserId)) {
+        if (canReceive(roomId, userId, entry.ownerUserId)) {
             await entry.consumer.resume();
         }
         return true;
@@ -293,7 +316,7 @@ export const createRoomMediaService = ({
                 if (!ready || consumer.closed) {
                     continue; // resumeConsumer applies the policy once it's ready
                 }
-                const allowed = policy(roomId, viewerUserId, ownerUserId);
+                const allowed = canReceive(roomId, viewerUserId, ownerUserId);
                 if (allowed && consumer.paused) {
                     changes.push(consumer.resume()); // also asks for a fresh keyframe
                 } else if (!allowed && !consumer.paused) {
@@ -332,6 +355,9 @@ export const createRoomMediaService = ({
     };
 
     return {
+        createRouter,
+        getRouter,
+        closeRouter,
         createWebRtcTransports,
         connectTransport,
         createProducer,
@@ -339,7 +365,6 @@ export const createRoomMediaService = ({
         createConsumer,
         resumeConsumer,
         closeUser,
-        setReceivePolicy,
         applyPolicy,
     };
 };

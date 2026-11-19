@@ -1,73 +1,24 @@
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
-import type { TransportOptions } from 'mediasoup-client/types';
-import type {
-    AppData,
-    DtlsParameters,
-    MediaKind,
-    RtpCapabilities,
-    RtpParameters,
-} from 'mediasoup/types';
-import type { ProducerInfo } from './room.media.ts';
-
-export type { ProducerInfo };
-
+import type { RtpCapabilities } from 'mediasoup/types';
 import type { AckResponse } from '../../lib/socketAck.ts';
 
 export type { AckResponse };
 
 type Ack<T = void> = (response: AckResponse<T>) => void;
 
-export type TransportsData = {
-    sendTransportData: TransportOptions;
-    receiveTransportData: TransportOptions;
-};
-
-// what the server sends back so the client can create its side of a consumer
-export type ConsumerData = {
-    id: string;
-    producerId: string;
-    kind: MediaKind;
-    rtpParameters: RtpParameters;
-    userId: string; // the user who owns the consumed producer
-};
-
 // Events browser sends to the server.
 // Only joinRoom takes a roomId; after that the server uses the room stored on the socket.
+// (The call's media events are in media/media.events.ts.)
 export interface ClientToServerEvents {
+    // replies with the room router's RTP capabilities, to set up the client's device
     joinRoom: (
         data: { roomId: string; nickname: string; playerId: string },
         callback: Ack<RtpCapabilities>
     ) => void;
-    createWebRtcTransports: (
-        data: Record<string, never>,
-        callback: Ack<TransportsData>
-    ) => void;
-    transportConnect: (
-        data: { transportId: string; dtlsParameters: DtlsParameters },
-        callback: Ack
-    ) => void;
-    makeProducer: (
-        data: {
-            kind: MediaKind;
-            rtpParameters: RtpParameters;
-            appData: AppData;
-        },
-        callback: Ack<{ id: string }>
-    ) => void;
-    getProducers: (
-        data: Record<string, never>,
-        callback: Ack<ProducerInfo[]>
-    ) => void;
-    consume: (
-        data: { producerId: string; rtpCapabilities: RtpCapabilities },
-        callback: Ack<ConsumerData>
-    ) => void;
-    resumeConsumer: (data: { consumerId: string }, callback: Ack) => void;
 }
 
 // Events server sends to the browser
 export interface ServerToClientEvents {
-    newProducer: (producer: ProducerInfo) => void;
     removeUserVideo: (socketId: string) => void;
 }
 

@@ -1,7 +1,5 @@
-import { beforeEach, describe, test, mock } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { types as mediasoupTypes } from 'mediasoup';
-import { mediaCodecs } from '../../config/mediasoup.ts';
 import { createRoomService, type IRoomService } from '../room/room.service.ts';
 import {
     DEAD_TURN_MS,
@@ -76,12 +74,7 @@ describe('GameService tests', () => {
     let clock: ReturnType<typeof createFakeClock>;
 
     beforeEach(() => {
-        const fakeRouter = { close: mock.fn() };
-        const fakeWorker = { createRouter: async () => fakeRouter };
-        roomService = createRoomService({
-            worker: fakeWorker as unknown as mediasoupTypes.Worker,
-            mediaCodecs,
-        });
+        roomService = createRoomService();
         clock = createFakeClock();
         gameService = createGameService({
             roomService,

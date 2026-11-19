@@ -14,7 +14,9 @@ import { createRoomRouter } from './domains/room/room.routes.ts';
 import { registerRoomSocket } from './domains/room/room.socket.ts';
 import { initMediasoup } from './infra/mediasoup.server.ts';
 import { createRoomService } from './domains/room/room.service.ts';
-import { createRoomMediaService } from './domains/room/room.media.ts';
+import { createMediaService } from './domains/media/media.service.ts';
+import { registerMediaSocket } from './domains/media/media.socket.ts';
+import type { MediaServer } from './domains/media/media.events.ts';
 import { createRoomAccess } from './domains/room/room.access.ts';
 import { createLobbyRouter } from './domains/lobby/lobby.routes.ts';
 import {
@@ -23,6 +25,7 @@ import {
 } from './domains/lobby/lobby.socket.ts';
 import type { LobbyNamespace } from './domains/lobby/lobby.events.ts';
 import { registerGameSocket } from './domains/game/game.socket.ts';
+import { createGameService } from './domains/game/game.service.ts';
 import type { GameServer } from './domains/game/game.events.ts';
 // import { getMemoryUsageMessage, getCpuUsageMessage } from "./lib/LogMemoryUsage.ts";
 import { mediaCodecs } from './config/mediasoup.ts';
@@ -75,14 +78,23 @@ app.use((req, res, next) => {
     next();
 });
 
-/** room setup
- * - service
- * - router handlers
- * - socket handlers
- */
-const roomService = createRoomService({ worker, mediaCodecs });
+/** services: each gets what it depends on passed in */
+const roomService = createRoomService(); // who is in which room
 const roomAccess = createRoomAccess(); // room passwords and join tokens
-const mediaService = createRoomMediaService({ roomService, webRtcServer });
+const gameService = createGameService({
+    roomService,
+    // tell the players (game.socket.ts). `game` is set further down; these
+    // only run once a game is going, long after startup
+    onChange: (roomId) => game.onChange(roomId),
+    onEnded: (roomId) => game.onEnded(roomId),
+});
+// mediasoup per room; who receives whose media follows the game's rules
+const mediaService = createMediaService({
+    worker,
+    mediaCodecs,
+    webRtcServer,
+    canReceive: gameService.canReceive,
+});
 
 // lobby: the page at / and its live room list on the /lobby namespace.
 // socket.io types every namespace with the server's (call) events, hence the cast
@@ -90,14 +102,20 @@ const lobby = io.of('/lobby') as unknown as LobbyNamespace;
 app.use(createLobbyRouter());
 registerLobbySocket(lobby, { log: Log, roomService, roomAccess });
 
-// the game: same sockets as the call (default namespace), its own events
-// (cast for the same reason as the lobby's)
+// the game and the call's media: same sockets as the call (default namespace),
+// their own events (cast for the same reason as the lobby's)
 const notifyLobby = createLobbyNotifier(lobby, roomAccess);
 const game = registerGameSocket(io as unknown as GameServer, {
     log: Log,
     roomService,
+    gameService,
     mediaService,
     notifyLobby,
+});
+registerMediaSocket(io as unknown as MediaServer, {
+    log: Log,
+    roomService,
+    mediaService,
 });
 
 // the call; its handlers tell the lobby and the game when rooms change

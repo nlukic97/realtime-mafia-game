@@ -1,8 +1,7 @@
 import { randomInt } from 'node:crypto';
-import type { types as mediasoupTypes } from 'mediasoup';
 
-// Room membership: which users are in which room, and each room's router.
-// Per-user media (transports, producers, consumers) lives in room.media.ts.
+// Room membership: which users are in which room.
+// Each room's media (router, transports...) lives in media/media.service.ts.
 
 // who a user is in a room. playerId comes from the browser and outlives the
 // socket (e.g. a page reload), so the game can recognise players later
@@ -13,7 +12,6 @@ export type Member = {
 
 type RoomType = {
     roomId: string;
-    router: mediasoupTypes.Router;
     users: Map<string, Member>; // user id (socket id) → member, in join order
     locked: boolean; // true while a game runs: nobody new may join
 };
@@ -39,11 +37,6 @@ export type RoomChange =
     | { type: 'created' | 'updated'; room: RoomSummary }
     | { type: 'deleted'; roomId: string };
 
-type RoomServiceArgs = {
-    worker: mediasoupTypes.Worker;
-    mediaCodecs: mediasoupTypes.RouterRtpCodecCapability[];
-};
-
 export interface IRoomService {
     generateRandomRoomId: () => string;
     createRoom: (
@@ -59,7 +52,6 @@ export interface IRoomService {
     leaveRoom: (roomId: string, userId: string) => Promise<boolean>;
     deleteRoom: (roomId: string) => Promise<boolean>;
     getRoom: (roomId: string) => Promise<RoomType | null>;
-    getRouter: (roomId: string) => Promise<mediasoupTypes.Router | null>;
     isInRoom: (roomId: string, userId: string) => Promise<boolean>;
     getNickname: (roomId: string, userId: string) => Promise<string | null>;
     // members in join order (the first one is the host)
@@ -79,15 +71,12 @@ export const ROOM_CODE_LENGTH = 6;
 
 const MAX_USERS_PER_ROOM = 8; // @todo potentially configurable as the game goes along
 
-export const createRoomService = ({
-    worker,
-    mediaCodecs,
-}: RoomServiceArgs): IRoomService => {
-    /** Map that stores the rooms.
-     * Key: roomId, Value: a promise of the room, stored before any await
-     * so two users joining at once can't both create it
-     */
-    const rooms = new Map<string, Promise<RoomType>>();
+// The methods are async so a shared store (e.g. Redis) could replace the Map
+// later; today none of them awaits, so each runs start to finish without
+// another join or leave slipping in between
+export const createRoomService = (): IRoomService => {
+    // roomId → room
+    const rooms = new Map<string, RoomType>();
 
     const _toSummary = (room: RoomType): RoomSummary => ({
         roomId: room.roomId,
@@ -95,16 +84,6 @@ export const createRoomService = ({
         maxUsers: MAX_USERS_PER_ROOM,
         locked: room.locked,
     });
-
-    const _createNewRoomData = async (roomId: string): Promise<RoomType> => {
-        const router = await worker.createRouter({ mediaCodecs });
-        return {
-            roomId: roomId,
-            router: router,
-            users: new Map(),
-            locked: false,
-        };
-    };
 
     // a 6-letter code like "QXJPMF", unused by any current room. No I or O:
     // they're easy to mix up with 1 and 0 when reading a code out loud
@@ -133,18 +112,12 @@ export const createRoomService = ({
             return false;
         }
 
-        // create new room with empty users set
-        const roomPromise = _createNewRoomData(roomId);
-        rooms.set(roomId, roomPromise);
-
-        try {
-            const room = await roomPromise;
-            room.users.set(userId, member);
-            return true;
-        } catch (err) {
-            rooms.delete(roomId);
-            throw err;
-        }
+        rooms.set(roomId, {
+            roomId,
+            users: new Map([[userId, member]]),
+            locked: false,
+        });
+        return true;
     };
 
     // adds the user to an existing room, or says why it can't.
@@ -155,7 +128,7 @@ export const createRoomService = ({
         userId: string,
         member: Member
     ): Promise<JoinResult> => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
 
         if (!room) {
             return 'no-room';
@@ -182,63 +155,53 @@ export const createRoomService = ({
     };
 
     // returns true if user was removed, false if they weren't in the room.
-    // Close the user's media (room.media.ts closeUser) before calling this.
+    // Close the user's media (mediaService.closeUser) before calling this.
     const leaveRoom = async (
         roomId: string,
         userId: string
     ): Promise<boolean> => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
         if (!room) {
             return false;
         }
         return room.users.delete(userId);
     };
 
-    // deletes the room only once everyone has left; closing the router
-    // also closes anything still created on it
+    // deletes the room only once everyone has left
+    // (then close its router: mediaService.closeRouter)
     const deleteRoom = async (roomId: string): Promise<boolean> => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
 
         if (!room || room.users.size >= 1) {
             return false;
         }
-        room.router.close();
 
         rooms.delete(roomId);
         return true;
     };
 
     const getRoom = async (roomId: string): Promise<RoomType | null> => {
-        return (await rooms.get(roomId)) ?? null;
-    };
-
-    const getRouter = async (
-        roomId: string
-    ): Promise<mediasoupTypes.Router | null> => {
-        return (await rooms.get(roomId))?.router ?? null;
+        return rooms.get(roomId) ?? null;
     };
 
     const isInRoom = async (
         roomId: string,
         userId: string
     ): Promise<boolean> => {
-        return (await rooms.get(roomId))?.users.has(userId) ?? false;
+        return rooms.get(roomId)?.users.has(userId) ?? false;
     };
 
-    // rooms that finished being created (skips ones still creating or that failed)
-    // rooms people can join: created, and not locked by a running game
+    // rooms people can join: not locked by a running game
     const listRooms = async (): Promise<RoomSummary[]> => {
-        const results = await Promise.allSettled(rooms.values());
-        return results
-            .filter((r) => r.status === 'fulfilled')
-            .map((r) => _toSummary(r.value))
-            .filter((room) => !room.locked);
+        return [...rooms.values()]
+            .filter((room) => !room.locked)
+            .map(_toSummary);
     };
 
     const getRoomSummary = async (
         roomId: string
     ): Promise<RoomSummary | null> => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
         return room ? _toSummary(room) : null;
     };
 
@@ -246,21 +209,21 @@ export const createRoomService = ({
         roomId: string,
         userId: string
     ): Promise<string | null> => {
-        return (await rooms.get(roomId))?.users.get(userId)?.nickname ?? null;
+        return rooms.get(roomId)?.users.get(userId)?.nickname ?? null;
     };
 
     const _members = (room: RoomType) =>
         [...room.users].map(([userId, member]) => ({ userId, ...member }));
 
     const getMembers = async (roomId: string) => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
         return room ? _members(room) : [];
     };
 
     // lock and read the members in one step (no await in between), so the
     // list can't change between "who is playing" and "nobody else may join"
     const lockRoom = async (roomId: string) => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
         if (!room) {
             return null;
         }
@@ -269,7 +232,7 @@ export const createRoomService = ({
     };
 
     const unlockRoom = async (roomId: string) => {
-        const room = await rooms.get(roomId);
+        const room = rooms.get(roomId);
         if (!room) {
             return false;
         }
@@ -284,7 +247,6 @@ export const createRoomService = ({
         leaveRoom,
         deleteRoom,
         getRoom,
-        getRouter,
         isInRoom,
         getNickname,
         getMembers,

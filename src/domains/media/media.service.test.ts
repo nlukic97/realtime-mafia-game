@@ -1,20 +1,17 @@
 import { beforeEach, describe, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import type { types as mediasoupTypes } from 'mediasoup';
-import { createRoomService, type IRoomService } from './room.service.ts';
 import {
-    createRoomMediaService,
-    type IRoomMediaService,
-} from './room.media.ts';
+    createMediaService,
+    type IMediaService,
+    type ReceivePolicy,
+} from './media.service.ts';
 import { mediaCodecs } from '../../config/mediasoup.ts';
 
 const users = {
     ALICE: 'Alice',
     BOB: 'Bob',
 };
-
-// a room member; the user id doubles as the playerId in these tests
-const member = (nickname: string, playerId: string) => ({ nickname, playerId });
 
 const dtlsParameters = { fingerprints: [] };
 const rtpParameters = { codecs: [], headerExtensions: [] };
@@ -56,25 +53,25 @@ const createFakeTransport = () => ({
 });
 type FakeTransport = ReturnType<typeof createFakeTransport>;
 
-describe('RoomMediaService tests', () => {
-    let roomService: IRoomService;
-    let mediaService: IRoomMediaService;
+describe('MediaService tests', () => {
+    let mediaService: IMediaService;
+    let createRouter: ReturnType<typeof mock.fn>;
+    // the policy the media service follows; tests change it (e.g. night falls)
+    let policy: ReceivePolicy;
 
     beforeEach(() => {
-        const fakeRouter = {
+        policy = () => true;
+        createRouter = mock.fn(async () => ({
             close: mock.fn(),
             createWebRtcTransport: async () => createFakeTransport(),
             canConsume: () => true,
-        };
-        const fakeWorker = { createRouter: async () => fakeRouter };
+        }));
 
-        roomService = createRoomService({
-            worker: fakeWorker as unknown as mediasoupTypes.Worker,
+        mediaService = createMediaService({
+            worker: { createRouter } as unknown as mediasoupTypes.Worker,
             mediaCodecs,
-        });
-        mediaService = createRoomMediaService({
-            roomService,
             webRtcServer: {} as mediasoupTypes.WebRtcServer,
+            canReceive: (...args) => policy(...args),
         });
     });
 
@@ -88,19 +85,34 @@ describe('RoomMediaService tests', () => {
             receiveTransport: FakeTransport;
         } | null;
 
-    test('transports are only created for users in the room', async () => {
-        // no room
+    test('a room gets one router, even when two ask at the same time', async () => {
+        const [first, second] = await Promise.all([
+            mediaService.createRouter('1'),
+            mediaService.createRouter('1'),
+        ]);
+        assert.equal(first, second);
+        assert.equal(createRouter.mock.callCount(), 1);
+        assert.equal(await mediaService.getRouter('1'), first);
+    });
+
+    test('closeRouter closes the router and forgets the room', async () => {
+        const router = (await mediaService.createRouter('1')) as unknown as {
+            close: ReturnType<typeof mock.fn>;
+        };
+
+        mediaService.closeRouter('1');
+        await Promise.resolve(); // closing waits for the router's promise
+
+        assert.equal(router.close.mock.callCount(), 1);
+        assert.equal(await mediaService.getRouter('1'), null);
+    });
+
+    test('transports need the room to have a router', async () => {
+        // no router yet
         assert.equal(await createTransports('1', users.ALICE), null);
 
-        // room exists, but Bob isn't in it
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member(users.ALICE, users.ALICE)
-        );
-        assert.equal(await createTransports('1', users.BOB), null);
-
-        // Alice is in it: two different transports
+        // with a router: two different transports
+        await mediaService.createRouter('1');
         const transports = await createTransports('1', users.ALICE);
         assert.ok(transports);
         assert.notEqual(
@@ -110,11 +122,7 @@ describe('RoomMediaService tests', () => {
     });
 
     test('creating transports again closes the previous ones', async () => {
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member(users.ALICE, users.ALICE)
-        );
+        await mediaService.createRouter('1');
         const first = await createTransports('1', users.ALICE);
         assert.ok(first);
 
@@ -124,11 +132,7 @@ describe('RoomMediaService tests', () => {
     });
 
     test('connectTransport connects the transport with that id', async () => {
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member(users.ALICE, users.ALICE)
-        );
+        await mediaService.createRouter('1');
 
         // no transports yet
         assert.equal(
@@ -170,16 +174,7 @@ describe('RoomMediaService tests', () => {
     });
 
     test('producers are listed for everyone except their owner', async () => {
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member(users.ALICE, users.ALICE)
-        );
-        await roomService.joinRoom(
-            '1',
-            users.BOB,
-            member(users.BOB, users.BOB)
-        );
+        await mediaService.createRouter('1');
 
         // no send transport yet
         assert.equal(
@@ -202,28 +197,18 @@ describe('RoomMediaService tests', () => {
         assert.ok(producer);
 
         // Bob sees Alice's producer, Alice doesn't see her own
-        assert.deepEqual(await mediaService.getProducers('1', users.BOB), [
+        assert.deepEqual(mediaService.getProducers('1', users.BOB), [
             {
                 producerId: producer.id,
                 userId: users.ALICE,
-                nickname: users.ALICE,
                 kind: 'video',
             },
         ]);
-        assert.deepEqual(await mediaService.getProducers('1', users.ALICE), []);
+        assert.deepEqual(mediaService.getProducers('1', users.ALICE), []);
     });
 
     test('closeUser closes transports and removes their producers', async () => {
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member(users.ALICE, users.ALICE)
-        );
-        await roomService.joinRoom(
-            '1',
-            users.BOB,
-            member(users.BOB, users.BOB)
-        );
+        await mediaService.createRouter('1');
 
         const transports = await createTransports('1', users.ALICE);
         assert.ok(transports);
@@ -233,26 +218,18 @@ describe('RoomMediaService tests', () => {
             'audio',
             rtpParameters
         );
-        assert.equal(
-            (await mediaService.getProducers('1', users.BOB)).length,
-            1
-        );
+        assert.equal(mediaService.getProducers('1', users.BOB).length, 1);
 
         mediaService.closeUser('1', users.ALICE);
 
         assert.equal(transports.sendTransport.close.mock.callCount(), 1);
         assert.equal(transports.receiveTransport.close.mock.callCount(), 1);
-        assert.deepEqual(await mediaService.getProducers('1', users.BOB), []);
+        assert.deepEqual(mediaService.getProducers('1', users.BOB), []);
     });
 
     // Alice produces video; Bob gets a consumer of it (paused, client not ready yet)
     const bobConsumesAlice = async () => {
-        await roomService.createRoom(
-            '1',
-            users.ALICE,
-            member('A', users.ALICE)
-        );
-        await roomService.joinRoom('1', users.BOB, member('B', users.BOB));
+        await mediaService.createRouter('1');
         await createTransports('1', users.ALICE);
         await createTransports('1', users.BOB);
         const producer = await mediaService.createProducer(
@@ -271,7 +248,7 @@ describe('RoomMediaService tests', () => {
         return consumer;
     };
 
-    test('without a policy, resuming a consumer just resumes it', async () => {
+    test('when allowed, resuming a consumer just resumes it', async () => {
         const consumer = await bobConsumesAlice();
         assert.equal(
             await mediaService.resumeConsumer('1', users.BOB, consumer.id),
@@ -282,15 +259,15 @@ describe('RoomMediaService tests', () => {
 
     test('a consumer the policy forbids stays paused, even when the client asks', async () => {
         const consumer = await bobConsumesAlice();
-        const policy = mock.fn(() => false);
-        mediaService.setReceivePolicy(policy);
+        const forbid = mock.fn(() => false);
+        policy = forbid;
 
         assert.equal(
             await mediaService.resumeConsumer('1', users.BOB, consumer.id),
             true // the client still gets an OK reply
         );
         assert.equal(consumer.paused, true);
-        assert.deepEqual(policy.mock.calls[0]?.arguments, [
+        assert.deepEqual(forbid.mock.calls[0]?.arguments, [
             '1',
             users.BOB, // viewer
             users.ALICE, // owner
@@ -300,7 +277,7 @@ describe('RoomMediaService tests', () => {
     test('applyPolicy pauses and resumes ready consumers as the rule changes', async () => {
         const consumer = await bobConsumesAlice();
         let allowed = true;
-        mediaService.setReceivePolicy(() => allowed);
+        policy = () => allowed;
         await mediaService.resumeConsumer('1', users.BOB, consumer.id);
         assert.equal(consumer.paused, false);
 
@@ -316,7 +293,6 @@ describe('RoomMediaService tests', () => {
 
     test('applyPolicy never resumes a consumer whose client is not ready yet', async () => {
         const consumer = await bobConsumesAlice();
-        mediaService.setReceivePolicy(() => true);
 
         await mediaService.applyPolicy('1');
         assert.equal(consumer.paused, true);

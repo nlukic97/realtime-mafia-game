@@ -5,13 +5,21 @@ import type {
     ServerToClientEvents as RoomServerEvents,
 } from '../domains/room/room.events.ts';
 import type {
+    MediaClientToServerEvents,
+    MediaServerToClientEvents,
+} from '../domains/media/media.events.ts';
+import type {
     GameClientToServerEvents,
     GameServerToClientEvents,
 } from '../domains/game/game.events.ts';
 
-// the call page's one socket carries both the call's and the game's events
-type ClientToServerEvents = RoomClientEvents & GameClientToServerEvents;
-type ServerToClientEvents = RoomServerEvents & GameServerToClientEvents;
+// the call page's one socket carries the room's, the media's and the game's events
+type ClientToServerEvents = RoomClientEvents &
+    MediaClientToServerEvents &
+    GameClientToServerEvents;
+type ServerToClientEvents = RoomServerEvents &
+    MediaServerToClientEvents &
+    GameServerToClientEvents;
 
 export type RoomClientSocket = Socket<
     ServerToClientEvents,

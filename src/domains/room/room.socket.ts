@@ -2,12 +2,8 @@ import type Logger from '../../lib/Log.ts';
 import { parseCookies } from '../../lib/cookies.ts';
 import { createRespond } from '../../lib/socketAck.ts';
 import { accessCookieName, type IRoomAccess } from './room.access.ts';
-import type {
-    ClientToServerEvents,
-    RoomServer,
-    RoomSocket,
-} from './room.events.ts';
-import type { IRoomMediaService } from './room.media.ts';
+import type { RoomServer, RoomSocket } from './room.events.ts';
+import type { IMediaService } from '../media/media.service.ts';
 import type { IRoomService, JoinResult, RoomChange } from './room.service.ts';
 
 const MAX_NICKNAME_LENGTH = 20;
@@ -17,7 +13,7 @@ const PLAYER_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 type RoomSocketDeps = {
     log: Logger;
     roomService: IRoomService;
-    mediaService: IRoomMediaService;
+    mediaService: IMediaService; // the room's router, and closing a user's media
     roomAccess: IRoomAccess; // room passwords and join tokens
     // tells the lobby a room was created, changed size or was deleted
     notifyLobby: (change: RoomChange) => void;
@@ -40,15 +36,6 @@ export const registerRoomSocket = (
     }: RoomSocketDeps
 ) => {
     const respond = createRespond(log);
-
-    // the room this socket joined; every event after joinRoom acts on it
-    const requireRoomId = (socket: RoomSocket): string => {
-        const { roomId } = socket.data;
-        if (!roomId) {
-            throw Error('Not in a room');
-        }
-        return roomId;
-    };
 
     // what the user sees when joining fails
     const joinErrors: Record<Exclude<JoinResult, 'joined'>, string> = {
@@ -114,8 +101,18 @@ export const registerRoomSocket = (
             }
         }
 
-        const router = await roomService.getRouter(roomId);
+        // the room's media router: the creator makes it, everyone else uses it
+        // (if it's still being made, getRouter waits for it)
+        const router = created
+            ? await mediaService.createRouter(roomId).catch(async (err) => {
+                  // no media for this room: undo the room, don't leave it half made
+                  await roomService.leaveRoom(roomId, socket.id);
+                  await roomService.deleteRoom(roomId);
+                  throw err;
+              })
+            : await mediaService.getRouter(roomId);
         if (!router) {
+            await roomService.leaveRoom(roomId, socket.id);
             throw Error('Room not found');
         }
 
@@ -134,140 +131,6 @@ export const registerRoomSocket = (
         onMembersChanged(roomId, { type: 'joined', userId: socket.id });
 
         return router.rtpCapabilities;
-    };
-
-    const handleCreateWebRtcTransports = async (socket: RoomSocket) => {
-        const roomId = requireRoomId(socket);
-
-        const transports = await mediaService.createWebRtcTransports(
-            roomId,
-            socket.id
-        );
-        if (!transports) {
-            throw Error('Unable to create transports');
-        }
-        const { sendTransport, receiveTransport } = transports;
-
-        log.info(`Socket ${socket.id} has transports in room ${roomId}`);
-
-        // only what the client needs to create its copy of each transport
-        return {
-            sendTransportData: {
-                id: sendTransport.id,
-                iceParameters: sendTransport.iceParameters,
-                iceCandidates: sendTransport.iceCandidates,
-                dtlsParameters: sendTransport.dtlsParameters,
-            },
-            receiveTransportData: {
-                id: receiveTransport.id,
-                iceParameters: receiveTransport.iceParameters,
-                iceCandidates: receiveTransport.iceCandidates,
-                dtlsParameters: receiveTransport.dtlsParameters,
-            },
-        };
-    };
-
-    const handleTransportConnect = async (
-        socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['transportConnect']>[0]
-    ) => {
-        const roomId = requireRoomId(socket);
-
-        const connected = await mediaService.connectTransport(
-            roomId,
-            socket.id,
-            data.transportId,
-            data.dtlsParameters
-        );
-        if (!connected) {
-            throw Error(`Transport ${data.transportId} not found`);
-        }
-    };
-
-    const handleMakeProducer = async (
-        socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['makeProducer']>[0]
-    ) => {
-        const roomId = requireRoomId(socket);
-
-        if (data.kind !== 'audio' && data.kind !== 'video') {
-            throw Error(`Invalid producer kind ${String(data.kind)}`);
-        }
-
-        const producer = await mediaService.createProducer(
-            roomId,
-            socket.id,
-            data.kind,
-            data.rtpParameters
-        );
-        if (!producer) {
-            throw Error('Unable to create producer');
-        }
-
-        // let everyone else in the room know they can consume this producer
-        socket.to(roomId).emit('newProducer', {
-            producerId: producer.id,
-            userId: socket.id,
-            nickname: socket.data.nickname ?? '',
-            kind: producer.kind,
-        });
-
-        return { id: producer.id };
-    };
-
-    const handleGetProducers = async (socket: RoomSocket) => {
-        const roomId = requireRoomId(socket);
-        return mediaService.getProducers(roomId, socket.id);
-    };
-
-    const handleConsume = async (
-        socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['consume']>[0]
-    ) => {
-        const roomId = requireRoomId(socket);
-
-        // owner of the producer, so the client knows whose video this is
-        const producers = await mediaService.getProducers(roomId, socket.id);
-        const producerInfo = producers.find(
-            (p) => p.producerId === data.producerId
-        );
-        if (!producerInfo) {
-            throw Error(`Producer ${data.producerId} not found`);
-        }
-
-        const consumer = await mediaService.createConsumer(
-            roomId,
-            socket.id,
-            data.producerId,
-            data.rtpCapabilities
-        );
-        if (!consumer) {
-            throw Error(`Unable to consume producer ${data.producerId}`);
-        }
-
-        return {
-            id: consumer.id,
-            producerId: consumer.producerId,
-            kind: consumer.kind,
-            rtpParameters: consumer.rtpParameters,
-            userId: producerInfo.userId,
-        };
-    };
-
-    const handleResumeConsumer = async (
-        socket: RoomSocket,
-        data: Parameters<ClientToServerEvents['resumeConsumer']>[0]
-    ) => {
-        const roomId = requireRoomId(socket);
-
-        const resumed = await mediaService.resumeConsumer(
-            roomId,
-            socket.id,
-            data.consumerId
-        );
-        if (!resumed) {
-            throw Error(`Consumer ${data.consumerId} not found`);
-        }
     };
 
     const handleDisconnect = async (socket: RoomSocket) => {
@@ -292,6 +155,7 @@ export const registerRoomSocket = (
             // deleted only if this was the last user
             if (await roomService.deleteRoom(roomId)) {
                 log.info(`Room ${roomId} has been deleted`);
+                mediaService.closeRouter(roomId);
                 roomAccess.forget(roomId);
                 notifyLobby({ type: 'deleted', roomId });
             } else {
@@ -313,42 +177,6 @@ export const registerRoomSocket = (
         socket.on('joinRoom', (data, callback) =>
             respond('joinRoom', socket, callback, () =>
                 handleJoinRoom(socket, data)
-            )
-        );
-
-        socket.on('createWebRtcTransports', (_data, callback) =>
-            respond('createWebRtcTransports', socket, callback, () =>
-                handleCreateWebRtcTransports(socket)
-            )
-        );
-
-        socket.on('transportConnect', (data, callback) =>
-            respond('transportConnect', socket, callback, () =>
-                handleTransportConnect(socket, data)
-            )
-        );
-
-        socket.on('makeProducer', (data, callback) =>
-            respond('makeProducer', socket, callback, () =>
-                handleMakeProducer(socket, data)
-            )
-        );
-
-        socket.on('getProducers', (_data, callback) =>
-            respond('getProducers', socket, callback, () =>
-                handleGetProducers(socket)
-            )
-        );
-
-        socket.on('consume', (data, callback) =>
-            respond('consume', socket, callback, () =>
-                handleConsume(socket, data)
-            )
-        );
-
-        socket.on('resumeConsumer', (data, callback) =>
-            respond('resumeConsumer', socket, callback, () =>
-                handleResumeConsumer(socket, data)
             )
         );
 

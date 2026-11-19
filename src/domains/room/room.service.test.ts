@@ -1,9 +1,7 @@
 // src/domains/room/room.service.test.ts
-import { beforeEach, describe, test, mock } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoomService, type IRoomService } from './room.service.ts';
-import { mediaCodecs } from '../../config/mediasoup.ts';
-import type { types as mediasoupTypes } from 'mediasoup';
 
 const users = {
     ALICE: 'Alice',
@@ -16,18 +14,8 @@ const member = (nickname: string, playerId: string) => ({ nickname, playerId });
 describe('RoomService tests', () => {
     let roomService: IRoomService;
 
-    const close = mock.fn();
-    const fakeRouter = { close };
-
-    const fakeWorker = { createRouter: async () => fakeRouter };
-
     beforeEach(() => {
-        close.mock.resetCalls(); // must be here
-
-        roomService = createRoomService({
-            worker: fakeWorker as unknown as mediasoupTypes.Worker,
-            mediaCodecs,
-        });
+        roomService = createRoomService();
     });
 
     test('creating room creates expected object', async () => {
@@ -39,7 +27,6 @@ describe('RoomService tests', () => {
         const room = await roomService.getRoom('1');
 
         assert.equal(room?.roomId, '1');
-        assert.equal(room?.router, fakeRouter);
         assert.equal(room?.users.has(users.ALICE), true);
     });
 
@@ -195,14 +182,13 @@ describe('RoomService tests', () => {
         // deleting room should fail
         assert.equal(await roomService.deleteRoom('1'), false);
 
-        // alice leaves room, no users are left, but router not destroyed
+        // alice leaves room, no users are left, but the room stays until deleted
         await roomService.leaveRoom('1', users.ALICE);
         assert.equal(room?.users.size, 0);
-        assert.equal(close.mock.callCount(), 0); // router not closed yet
+        assert.notEqual(await roomService.getRoom('1'), null);
 
         // deleting room
         assert.equal(await roomService.deleteRoom('1'), true);
-        assert.equal(close.mock.callCount(), 1); // router will be
 
         assert.equal(await roomService.getRoom('1'), null);
     });
