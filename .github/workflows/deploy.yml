@@ -1,0 +1,46 @@
+# On every push to master: run the checks, and if they pass, deploy to the server.
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_SSH_KEY      the private key whose public half is in mafia's authorized_keys
+#   DEPLOY_KNOWN_HOSTS  the output of `ssh-keyscan 134.209.200.87`
+name: Deploy
+
+on:
+    push:
+        branches: [master]
+    workflow_dispatch: # a "Run workflow" button in the Actions tab, to redeploy by hand
+
+# one deploy at a time; a newer push waits for the running one instead of cancelling it
+concurrency:
+    group: deploy
+    cancel-in-progress: false
+
+jobs:
+    test:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npm run typecheck
+            - run: npm test
+
+    deploy:
+        needs: test # only if the checks passed
+        runs-on: ubuntu-latest
+        steps:
+            - name: Set up SSH
+              env:
+                  SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+                  KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+              run: |
+                  install -m 700 -d ~/.ssh
+                  printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+                  chmod 600 ~/.ssh/id_ed25519
+                  printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+            # pull first, then run the (just pulled) deploy script
+            - name: Deploy
+              run: ssh mafia@134.209.200.87 'cd WebRTC-video-chat && git pull --ff-only && ./deploy.sh'
